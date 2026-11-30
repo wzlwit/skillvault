@@ -1,0 +1,43 @@
+{
+  "name": "kpi-dashboard",
+  "title": "KPI Dashboard",
+  "version": null,
+  "kind": "agent",
+  "description": "Define actionable KPIs and design dashboard layouts, comparisons, filters, and freshness states. Use for /kpi-dashboard, executive SaaS dashboards, MRR/churn/LTV-CAC metrics, operations-center views, cohort retention, or conflicting metric calculations. Overlaps with harness-write on authoring, harness-monitor on metric contracts, jarvis-metrics on dashboard design, powerbi-modeling on grain and measure semantics, and the ppt-master reference on presentation design; supplies reusable, platform-agnostic design guidance, not a platform writer, incident engine, or Jarvis-specific metric-source workflow.",
+  "tags": [
+    "data",
+    "kpi",
+    "dashboards",
+    "metrics",
+    "design"
+  ],
+  "author": "Seth Hobson",
+  "maintainer": "wzlwit",
+  "license": "MIT",
+  "homepage": "https://github.com/wshobson/agents/tree/main/plugins/business-analytics/skills/kpi-dashboard-design",
+  "source": {
+    "repo": "skillvault",
+    "path": "skills/data/kpi-dashboard"
+  },
+  "upstream": {
+    "repo": "https://github.com/wshobson/agents",
+    "path": "plugins/business-analytics/skills/kpi-dashboard-design",
+    "version": "latest",
+    "commit": "156b7a5e7a8b93642628a339ee4039c925b34c7f",
+    "license": "MIT"
+  },
+  "install": {
+    "global": true,
+    "project": true,
+    "session": true,
+    "defaultScope": "global",
+    "strategy": "adapted"
+  },
+  "examples": [
+    "/kpi-dashboard service-health",
+    "/kpi-dashboard review our retention dashboard",
+    "/kpi-dashboard sales metrics for Power BI"
+  ],
+  "readme": "SKILL.md",
+  "dependencies": []
+}

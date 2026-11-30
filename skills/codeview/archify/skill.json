@@ -1,0 +1,31 @@
+{
+  "name": "archify",
+  "title": "Archify",
+  "version": null,
+  "status": "public",
+  "visibility": "public",
+  "kind": "reference",
+  "description": "Create validated architecture, workflow, sequence, data-flow, and lifecycle diagrams as standalone HTML with tt-a1i's Archify. Installs the original; its Node CLI runs from the skill folder.",
+  "tags": ["architecture", "diagrams", "codeview", "visualization", "reference"],
+  "author": "tt-a1i",
+  "maintainer": "wzlwit",
+  "license": "MIT",
+  "homepage": "https://github.com/tt-a1i/archify",
+  "source": {
+    "repo": "skillvault",
+    "path": "skills/codeview/archify"
+  },
+  "upstream": {
+    "repo": "https://github.com/tt-a1i/archify",
+    "path": "archify",
+    "version": "latest",
+    "license": "MIT"
+  },
+  "install": {
+    "global": true,
+    "project": true,
+    "session": true,
+    "defaultScope": "global",
+    "strategy": "upstream"
+  }
+}

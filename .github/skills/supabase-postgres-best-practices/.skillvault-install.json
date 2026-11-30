@@ -1,0 +1,11 @@
+{
+  "installedBy": "skillvault",
+  "sourceRepo": "https://github.com/wzlwit/skillvault.git",
+  "sourcePath": "skills/data/supabase-postgres-best-practices",
+  "scope": "project",
+  "requestedVersion": "latest",
+  "installedVersion": null,
+  "installedAt": "2026-11-30T20:06:35.1861865Z",
+  "sourceCheckout": "C:\\repos\\skillvault",
+  "sourceRevision": "19cf9ca5682886fa3e360ede4c4f5cdb745960e9"
+}

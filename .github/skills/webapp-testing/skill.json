@@ -1,0 +1,31 @@
+{
+  "name": "webapp-testing",
+  "title": "Web Application Testing",
+  "version": null,
+  "kind": "agent",
+  "description": "Verify local web applications with Playwright. Use for browser regression checks, frontend interactions, UI failures, screenshots, and browser console diagnostics.",
+  "tags": ["testing", "playwright", "browser", "regression"],
+  "author": "Anthropic",
+  "maintainer": "wzlwit",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/anthropics/skills/tree/main/skills/webapp-testing",
+  "source": {
+    "repo": "skillvault",
+    "path": "skills/testing/webapp-testing"
+  },
+  "upstream": {
+    "repo": "https://github.com/anthropics/skills",
+    "path": "skills/webapp-testing",
+    "version": "latest",
+    "commit": "8a1541c4a3ffa5a20a5a91de0dcf3f0bab1d1ef4",
+    "license": "Apache-2.0"
+  },
+  "install": {
+    "global": true,
+    "project": true,
+    "session": true,
+    "defaultScope": "global",
+    "strategy": "adapted"
+  },
+  "readme": "SKILL.md"
+}

@@ -1,0 +1,31 @@
+{
+  "name": "supabase-postgres-best-practices",
+  "title": "Supabase Postgres Best Practices",
+  "version": null,
+  "kind": "agent",
+  "description": "Review Postgres SQL, schemas, migrations, query plans, indexes, connection pooling, locks, and row-level security. Use for Postgres-backed work; do not apply database-specific advice to SQL Server or other engines.",
+  "tags": ["data", "postgres", "sql", "performance", "rls"],
+  "author": "Supabase",
+  "maintainer": "wzlwit",
+  "license": "MIT",
+  "homepage": "https://github.com/supabase/agent-skills/tree/main/skills/supabase-postgres-best-practices",
+  "source": {
+    "repo": "skillvault",
+    "path": "skills/data/supabase-postgres-best-practices"
+  },
+  "upstream": {
+    "repo": "https://github.com/supabase/agent-skills",
+    "path": "skills/supabase-postgres-best-practices",
+    "version": "latest",
+    "commit": "544bfc56c89afe2b87b20017a59b2c6e9502a1fb",
+    "license": "MIT"
+  },
+  "install": {
+    "global": true,
+    "project": true,
+    "session": true,
+    "defaultScope": "global",
+    "strategy": "adapted"
+  },
+  "readme": "SKILL.md"
+}

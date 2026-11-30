@@ -1,0 +1,61 @@
+{
+  "name": "pr-review",
+  "title": "PR Review",
+  "version": "1.0.0",
+  "ownershipProtocol": 1,
+  "requiredInterfaces": {
+    "harness-runtime": {
+      "harness-runtime": 4,
+      "review-levels": 2,
+      "full-pass": 2
+    }
+  },
+  "kind": "agent",
+  "description": "[broad|list|configure] Alone: review watched PRs. Text: review that PR. Review PRs from a URL, a repository, or the user-wide watchlist for blocking issues in isolated snapshots; broad also reports minor and existing issues. Overlaps with harness-review on general review and differential-review on security; owns remote selection and isolated evidence, while pr-watch manages targets.",
+  "tags": [
+    "github",
+    "pull-request",
+    "review",
+    "automation"
+  ],
+  "author": "wzlwit",
+  "license": null,
+  "source": {
+    "repo": "skillvault",
+    "path": "skills/github/pr-review"
+  },
+  "install": {
+    "global": true,
+    "project": true,
+    "session": true,
+    "defaultScope": "global",
+    "strategy": "copy"
+  },
+  "dependencies": [
+    "git",
+    "gh",
+    "harness-runtime",
+    "rules"
+  ],
+  "examples": [
+    "/pr-review",
+    "/pr-review https://github.com/owner/repo/pull/1",
+    "/pr-review broad https://github.com/owner/repo/pull/1",
+    "/pr-review list",
+    "/pr-review configure"
+  ],
+  "readme": "SKILL.md",
+  "inputs": [
+    {
+      "name": "action",
+      "required": false,
+      "type": "string",
+      "enum": [
+        "broad",
+        "list",
+        "configure"
+      ],
+      "description": "Menu word: broad, list, or configure. Alone, the skill reviews the watched PRs that changed; other text names a PR or repository URL to review now. Operation-specific approvals still apply."
+    }
+  ]
+}

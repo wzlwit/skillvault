@@ -1,0 +1,31 @@
+{
+  "name": "github-issues",
+  "title": "GitHub Issues",
+  "version": null,
+  "kind": "agent",
+  "description": "Find, draft, create, or update GitHub issues. Use for bug reports, feature requests, issue triage, labels, assignees, milestones, and issue relationships in an explicitly identified repository.",
+  "tags": ["github", "issues", "triage", "workflow"],
+  "author": "GitHub contributors",
+  "maintainer": "wzlwit",
+  "license": "MIT",
+  "homepage": "https://github.com/github/awesome-copilot/tree/main/skills/github-issues",
+  "source": {
+    "repo": "skillvault",
+    "path": "skills/github/github-issues"
+  },
+  "upstream": {
+    "repo": "https://github.com/github/awesome-copilot",
+    "path": "skills/github-issues",
+    "version": "latest",
+    "commit": "d6131471b85fbb4799e64175ebc42c9309ecc28a",
+    "license": "MIT"
+  },
+  "install": {
+    "global": true,
+    "project": true,
+    "session": true,
+    "defaultScope": "global",
+    "strategy": "adapted"
+  },
+  "readme": "SKILL.md"
+}

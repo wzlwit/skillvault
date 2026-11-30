@@ -1,0 +1,59 @@
+{
+  "name": "harness-review",
+  "title": "Harness Review",
+  "version": "1.0.0",
+  "requiredInterfaces": {
+    "harness-runtime": {
+      "review-levels": 2,
+      "review-scope": 2,
+      "full-pass": 2
+    }
+  },
+  "kind": "agent",
+  "description": "[broad|list] Alone: review your changes. Text: review that scope. Review current-project changes for blocking issues with two independent reviewers, GPT and Claude Opus, restarting when local files change and skipping rounds that change only documentation or configuration; a whole-repository Full pass runs only when asked, and broad adds it and also reports minor and existing issues. Shorthand: /hn-review. Overlaps with pr-review on general review, differential-review on security, and harness-dev, whose development loop runs the same passes; PR URLs delegate to pr-review.",
+  "tags": [
+    "harness",
+    "review",
+    "git"
+  ],
+  "author": "wzlwit",
+  "license": null,
+  "source": {
+    "repo": "skillvault",
+    "path": "skills/planning/harness-review"
+  },
+  "install": {
+    "global": true,
+    "project": true,
+    "session": true,
+    "defaultScope": "global",
+    "strategy": "copy"
+  },
+  "dependencies": [
+    "harness-runtime",
+    "rules"
+  ],
+  "examples": [
+    "/harness-review",
+    "/harness-review src/api",
+    "/harness-review since main",
+    "/harness-review security",
+    "/harness-review full pass",
+    "/harness-review review anyway",
+    "/harness-review broad",
+    "/harness-review list"
+  ],
+  "readme": "SKILL.md",
+  "inputs": [
+    {
+      "name": "action",
+      "required": false,
+      "type": "string",
+      "enum": [
+        "broad",
+        "list"
+      ],
+      "description": "Menu word: broad or list. Alone, the skill reviews your current changes at the blocking level; other text names the scope to review. Operation-specific approvals still apply."
+    }
+  ]
+}

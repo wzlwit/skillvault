@@ -1,0 +1,37 @@
+{
+  "name": "openapi-spec",
+  "title": "OpenAPI Specification",
+  "version": null,
+  "kind": "agent",
+  "description": "Design and validate REST API contracts. Use for /openapi-spec, OpenAPI or Swagger specifications, code-first API documentation, request and response schemas, contract drift, or SDK input specifications.",
+  "tags": [
+    "api",
+    "openapi",
+    "contracts",
+    "rest"
+  ],
+  "author": "Seth Hobson",
+  "maintainer": "wzlwit",
+  "license": "MIT",
+  "homepage": "https://github.com/wshobson/agents/tree/main/plugins/documentation-generation/skills/openapi-spec-generation",
+  "source": {
+    "repo": "skillvault",
+    "path": "skills/api/openapi-spec"
+  },
+  "upstream": {
+    "repo": "https://github.com/wshobson/agents",
+    "path": "plugins/documentation-generation/skills/openapi-spec-generation",
+    "version": "latest",
+    "commit": "156b7a5e7a8b93642628a339ee4039c925b34c7f",
+    "license": "MIT"
+  },
+  "install": {
+    "global": true,
+    "project": true,
+    "session": true,
+    "defaultScope": "global",
+    "strategy": "adapted"
+  },
+  "readme": "SKILL.md",
+  "dependencies": []
+}

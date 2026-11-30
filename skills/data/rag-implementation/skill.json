@@ -1,0 +1,33 @@
+{
+  "name": "rag-implementation",
+  "title": "RAG Implementation",
+  "version": null,
+  "status": "public",
+  "visibility": "public",
+  "kind": "agent",
+  "description": "RAG implementation guidance adapted from wshobson/agents. Use for document Q&A, chunking, retrieval, reranking, and grounded answers. Its examples need dependency and behavior checks; no runtime or data access is bundled.",
+  "tags": ["data", "rag", "retrieval", "chunking", "embeddings", "reranking", "reference"],
+  "author": "Seth Hobson",
+  "maintainer": "wzlwit",
+  "license": "MIT",
+  "homepage": "https://github.com/wshobson/agents",
+  "source": {
+    "repo": "skillvault",
+    "path": "skills/data/rag-implementation"
+  },
+  "upstream": {
+    "repo": "https://github.com/wshobson/agents",
+    "path": "plugins/llm-application-dev/skills/rag-implementation",
+    "version": "latest",
+    "commit": "156b7a5e7a8b93642628a339ee4039c925b34c7f",
+    "license": "MIT"
+  },
+  "install": {
+    "global": true,
+    "project": true,
+    "session": true,
+    "defaultScope": "global",
+    "strategy": "adapted"
+  },
+  "readme": "SKILL.md"
+}

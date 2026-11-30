@@ -1,0 +1,53 @@
+{
+  "name": "rules",
+  "title": "Rules",
+  "version": "1.0.0",
+  "status": "public",
+  "visibility": "public",
+  "kind": "instruction",
+  "description": "[apply|remove] Alone: every rule. Text: add or change a rule. Apply the core and extra rules, one rule, or your own words to this chat; apply core writes the core rules into the global instructions and apply extra the extra rules into the project's; add, change, or remove your own global or project rules. The SkillVault rule library changes only when you name extra or core, and persistent rule changes require confirmation.",
+  "tags": [
+    "core",
+    "engineering",
+    "quality",
+    "guidance"
+  ],
+  "author": "wzlwit",
+  "license": "MIT",
+  "homepage": "https://github.com/wzlwit/skillvault",
+  "source": {
+    "repo": "skillvault",
+    "path": "skills/core/rules"
+  },
+  "install": {
+    "global": true,
+    "project": true,
+    "session": true,
+    "defaultScope": "global",
+    "strategy": "copy"
+  },
+  "readme": "SKILL.md",
+  "dependencies": [],
+  "inputs": [
+    {
+      "name": "action",
+      "required": false,
+      "type": "string",
+      "enum": [
+        "apply",
+        "remove"
+      ],
+      "description": "Menu word: apply or remove. Alone, the skill lists every rule, numbered, and where the rules apply; other text adds or changes your own rule after confirmation. Operation-specific approvals still apply."
+    }
+  ],
+  "examples": [
+    "/rules",
+    "/rules apply",
+    "/rules apply core",
+    "/rules apply extra",
+    "/rules apply 7",
+    "/rules apply core project",
+    "/rules always run the focused test first",
+    "/rules remove 2"
+  ]
+}

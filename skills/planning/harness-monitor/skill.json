@@ -1,0 +1,64 @@
+{
+  "name": "harness-monitor",
+  "title": "Harness Monitor",
+  "version": "1.0.0",
+  "kind": "agent",
+  "description": "[accept|auto] Alone: last results. Text: check one, or a new link. Monitor work across approved source adapters, including ADO and documents, and numeric health observations: assess relevance, verify status with AI model auto, reconcile evidence, and propose ranked tasks; auto follows a source up through an approved local-only worker flow. Shorthand: /hn-monitor. Overlaps with harness-dev on intake and checks, kpi-dashboard on metric contracts, harness-write on status and owner evidence, and dri on incidents; preserves deferred work and never launches development.",
+  "requiredInterfaces": {
+    "harness-runtime": {
+      "harness-runtime": 4,
+      "monitor-discovery": 7
+    }
+  },
+  "tags": [
+    "harness",
+    "monitoring",
+    "work-discovery",
+    "ado",
+    "folders",
+    "adapters",
+    "observations",
+    "incidents"
+  ],
+  "author": "wzlwit",
+  "license": null,
+  "source": {
+    "repo": "skillvault",
+    "path": "skills/planning/harness-monitor"
+  },
+  "install": {
+    "global": true,
+    "project": true,
+    "session": true,
+    "defaultScope": "global",
+    "strategy": "copy"
+  },
+  "dependencies": [
+    "harness-runtime",
+    "harness-dev",
+    "harness-setup",
+    "harness-schedule",
+    "rules"
+  ],
+  "examples": [
+    "/harness-monitor",
+    "/harness-monitor backlog",
+    "/harness-monitor https://dev.azure.com/org/project/_queries/query/1",
+    "/harness-monitor accept C-001",
+    "/harness-monitor auto backlog worker triage",
+    "/harness-monitor auto backlog off"
+  ],
+  "readme": "SKILL.md",
+  "inputs": [
+    {
+      "name": "action",
+      "required": false,
+      "type": "string",
+      "enum": [
+        "accept",
+        "auto"
+      ],
+      "description": "Menu word: accept or auto. Alone, the skill shows each monitor's last results and offers to check them all; other text checks that monitor or starts monitoring a link, folder, or file. Operation-specific approvals still apply."
+    }
+  ]
+}

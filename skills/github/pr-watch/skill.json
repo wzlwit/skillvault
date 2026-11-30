@@ -1,0 +1,46 @@
+{
+  "name": "pr-watch",
+  "title": "PR Watchlist",
+  "version": "1.0.0",
+  "kind": "agent",
+  "description": "[remove] Alone: the watchlist. Text: watch a URL. Manage the single user-wide PR review watchlist. Watchlist changes do not run reviews or change schedules; pr-review owns execution and review results, and harness-schedule owns its logical schedule.",
+  "tags": [
+    "github",
+    "pull-request",
+    "watchlist"
+  ],
+  "author": "wzlwit",
+  "license": null,
+  "source": {
+    "repo": "skillvault",
+    "path": "skills/github/pr-watch"
+  },
+  "install": {
+    "global": true,
+    "project": true,
+    "session": true,
+    "defaultScope": "global",
+    "strategy": "copy"
+  },
+  "dependencies": [
+    "pr-review"
+  ],
+  "examples": [
+    "/pr-watch",
+    "/pr-watch https://github.com/owner/repo",
+    "/pr-watch https://github.com/owner/repo/pull/1",
+    "/pr-watch remove W-002"
+  ],
+  "readme": "SKILL.md",
+  "inputs": [
+    {
+      "name": "action",
+      "required": false,
+      "type": "string",
+      "enum": [
+        "remove"
+      ],
+      "description": "Menu word: remove. Alone, the skill shows the watchlist; other text watches a PR or repository URL. Operation-specific approvals still apply."
+    }
+  ]
+}

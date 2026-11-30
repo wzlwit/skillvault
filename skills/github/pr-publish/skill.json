@@ -1,0 +1,47 @@
+{
+  "name": "pr-publish",
+  "title": "PR Publish",
+  "version": "1.0.0",
+  "kind": "agent",
+  "description": "[list] Alone: commit and publish the PR. Text: adjust, like show me first. Commit working changes in grouped commits after one question, push, and create or update your own pull request with a current vs. to-be scenario table. A new PR gets a short description in the style of the GitHub Pull Requests extension's create-pull-request skill and opens ready for review; an existing PR keeps its description and gets only the table. Overlaps with that skill on opening PRs and uses its VS Code tool when available, otherwise gh; pr-review reviews PRs instead. Never force-pushes without approval.",
+  "tags": [
+    "github",
+    "pull-request",
+    "publishing"
+  ],
+  "author": "wzlwit",
+  "license": null,
+  "source": {
+    "repo": "skillvault",
+    "path": "skills/github/pr-publish"
+  },
+  "install": {
+    "global": true,
+    "project": true,
+    "session": true,
+    "defaultScope": "global",
+    "strategy": "copy"
+  },
+  "dependencies": [
+    "git",
+    "gh"
+  ],
+  "examples": [
+    "/pr-publish",
+    "/pr-publish show me first",
+    "/pr-publish as draft",
+    "/pr-publish list"
+  ],
+  "readme": "SKILL.md",
+  "inputs": [
+    {
+      "name": "action",
+      "required": false,
+      "type": "string",
+      "enum": [
+        "list"
+      ],
+      "description": "Menu word: list. Alone, the skill commits working changes after one question, pushes, and publishes the current branch's PR; other text adjusts that, such as show me first, rebase first, as draft, or a PR to target. Operation-specific approvals still apply."
+    }
+  ]
+}

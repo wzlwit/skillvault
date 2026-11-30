@@ -1,0 +1,36 @@
+{
+  "name": "differential-review",
+  "title": "Differential Security Review",
+  "version": null,
+  "kind": "agent",
+  "description": "Review security implications of code changes against a baseline. Use for security reviews of PRs, commits, uncommitted diffs, or removed validation; not for routine formatting or a claim of full-codebase audit coverage. Overlaps with harness-review and pr-review on code review; focuses on reachable security regressions.",
+  "tags": [
+    "security",
+    "review",
+    "git",
+    "regression"
+  ],
+  "author": "Trail of Bits",
+  "maintainer": "wzlwit",
+  "license": "CC-BY-SA-4.0",
+  "homepage": "https://github.com/trailofbits/skills/tree/main/plugins/differential-review/skills/differential-review",
+  "source": {
+    "repo": "skillvault",
+    "path": "skills/security/differential-review"
+  },
+  "upstream": {
+    "repo": "https://github.com/trailofbits/skills",
+    "path": "plugins/differential-review/skills/differential-review",
+    "version": "latest",
+    "commit": "82fe8226252622fa807643bdca1710901198553a",
+    "license": "CC-BY-SA-4.0"
+  },
+  "install": {
+    "global": true,
+    "project": true,
+    "session": true,
+    "defaultScope": "global",
+    "strategy": "adapted"
+  },
+  "readme": "SKILL.md"
+}

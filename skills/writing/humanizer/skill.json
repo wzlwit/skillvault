@@ -1,0 +1,33 @@
+{
+  "name": "humanizer",
+  "title": "Humanizer",
+  "version": null,
+  "status": "public",
+  "visibility": "public",
+  "kind": "agent",
+  "description": "Rewrite AI-sounding prose without changing what it says, with blader's Humanizer. Use when editing or reviewing prose for AI tells. English technical text also follows ASD-STE100. Overlaps with humanizer-ch on rewriting, while keeping a general-prose scope.",
+  "tags": ["writing", "editing", "prose", "ste"],
+  "author": "blader",
+  "maintainer": "wzlwit",
+  "license": "MIT",
+  "homepage": "https://github.com/blader/humanizer",
+  "source": {
+    "repo": "skillvault",
+    "path": "skills/writing/humanizer"
+  },
+  "upstream": {
+    "repo": "https://github.com/blader/humanizer",
+    "path": ".",
+    "version": "latest",
+    "commit": "b48c832f0f809c1b5658edbb838c2521b72f2413",
+    "license": "MIT"
+  },
+  "install": {
+    "global": true,
+    "project": true,
+    "session": true,
+    "defaultScope": "global",
+    "strategy": "adapted"
+  },
+  "readme": "SKILL.md"
+}
