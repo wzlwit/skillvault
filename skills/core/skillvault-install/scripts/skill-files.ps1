@@ -270,7 +270,7 @@ function Sync-SkillSourceRepository {
                 throw "Source cache is not a Git repository; inspect and remove it manually: $repoPath"
             }
 
-            $remoteUrl = [string](git -C $repoPath config --get remote.origin.url | Select-Object -First 1)
+            $remoteUrl = [string](@(git -C $repoPath config --get remote.origin.url)[0])
             if ($LASTEXITCODE -ne 0) { throw "Git remote lookup failed for $repoPath" }
             if ($remoteUrl.Trim() -cne $RepoUrl) {
                 throw "Source cache $repoPath tracks '$($remoteUrl.Trim())', not '$RepoUrl'."
@@ -288,7 +288,7 @@ function Sync-SkillSourceRepository {
                 git -C $repoPath remote set-head origin --auto | Out-Null
                 if ($LASTEXITCODE -ne 0) { throw "Git remote set-head failed for $RepoUrl. $authenticationGuidance" }
 
-                $defaultRef = [string](git -C $repoPath symbolic-ref --quiet --short refs/remotes/origin/HEAD | Select-Object -First 1)
+                $defaultRef = [string](@(git -C $repoPath symbolic-ref --quiet --short refs/remotes/origin/HEAD)[0])
                 if ($LASTEXITCODE -ne 0) { throw "Git symbolic-ref failed for $RepoUrl" }
                 $defaultRef = $defaultRef.Trim()
                 if ($defaultRef -cnotmatch '^origin/\S+$') {
@@ -307,7 +307,7 @@ function Sync-SkillSourceRepository {
 
         if ($Version -cne 'latest') {
             $versionSpec = if ($Version -cmatch '^[0-9a-f]{40}$') { "${Version}^{commit}" } else { "refs/tags/${Version}^{commit}" }
-            $commit = [string](git -C $repoPath rev-parse --verify --quiet $versionSpec | Select-Object -First 1)
+            $commit = [string](@(git -C $repoPath rev-parse --verify --quiet $versionSpec)[0])
             if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($commit)) {
                 throw "Version '$Version' was not found as a tag or commit in $RepoUrl."
             }
@@ -331,7 +331,8 @@ function Get-SkillSourceRevision {
 
     $revisionSpec = if ($SourcePath -ceq '.') { 'HEAD^{tree}' } else { "HEAD:$SourcePath" }
     try {
-        $revision = [string](git -C $RepoPath rev-parse $revisionSpec 2>$null | Select-Object -First 1)
+        # Stopping a native pipeline early leaves $LASTEXITCODE stale or -1, so read all output first.
+        $revision = [string](@(git -C $RepoPath rev-parse $revisionSpec 2>$null)[0])
     }
     catch {
         return $null
@@ -466,7 +467,7 @@ function Get-SkillUpstreamSnapshot {
     $ErrorActionPreference = 'Stop'
     $upstream = $Manifest.upstream
     $repoPath = Sync-SkillSourceRepository -RepoUrl ([string]$upstream.repo) -CacheRoot $CacheRoot -Version ([string]$upstream.version)
-    $commit = ([string](git -C $repoPath rev-parse HEAD | Select-Object -First 1)).Trim()
+    $commit = ([string](@(git -C $repoPath rev-parse HEAD)[0])).Trim()
     $revision = Get-SkillSourceRevision -RepoPath $repoPath -SourcePath ([string]$upstream.path)
     if (-not $revision) { throw "Path '$($upstream.path)' was not found in $($upstream.repo) at $commit." }
     if (-not (Export-SkillGitTree -RepoPath $repoPath -TreeIsh $revision -Destination $Destination)) {
@@ -491,7 +492,7 @@ function Get-SkillTagSnapshot {
     # A pin reads the skill's own tag; the checkout's branch, index, and files stay as they are.
     $ErrorActionPreference = 'Continue'
     $tag = "$Name/$Version"
-    $commit = [string](git -C $RepoPath rev-parse --verify --quiet "refs/tags/${tag}^{commit}" 2>$null | Select-Object -First 1)
+    $commit = [string](@(git -C $RepoPath rev-parse --verify --quiet "refs/tags/${tag}^{commit}" 2>$null)[0])
     if ($LASTEXITCODE -ne 0 -or -not $commit.Trim()) { throw "Tag $tag was not found in $RepoPath." }
     $commit = $commit.Trim()
     $catalogText = @(git -C $RepoPath show "${commit}:catalog.json" 2>$null) -join "`n"
@@ -500,7 +501,7 @@ function Get-SkillTagSnapshot {
     $entry = @($catalog | Where-Object { $_.name -ceq $Name })
     if ($entry.Count -ne 1) { throw "The catalog at tag $tag does not list '$Name' exactly once." }
     $path = [string]$entry[0].path
-    $revision = [string](git -C $RepoPath rev-parse --verify --quiet "${commit}:$path" 2>$null | Select-Object -First 1)
+    $revision = [string](@(git -C $RepoPath rev-parse --verify --quiet "${commit}:$path" 2>$null)[0])
     if ($LASTEXITCODE -ne 0 -or -not $revision.Trim() -or -not (Export-SkillGitTree -RepoPath $RepoPath -TreeIsh $revision.Trim() -Destination $Destination)) {
         throw "Could not read '$path' at tag $tag."
     }
@@ -549,7 +550,7 @@ function Merge-SkillAdaptation {
         param($commitId)
         $spec = if ($path -ceq '.') { "$commitId^{tree}" } else { "${commitId}:$path" }
         $ErrorActionPreference = 'Continue'
-        $tree = [string](git -C $UpstreamRoot rev-parse --verify --quiet $spec 2>$null | Select-Object -First 1)
+        $tree = [string](@(git -C $UpstreamRoot rev-parse --verify --quiet $spec 2>$null)[0])
         if ($LASTEXITCODE -eq 0) { $tree.Trim() }
     }
     $baseTree = & $treeOf $baseCommit

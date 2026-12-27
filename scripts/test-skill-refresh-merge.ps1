@@ -156,6 +156,9 @@ try {
     Add-FixtureLine (Join-Path $unitUpstream 'skills/x/SKILL.md') 'more'
     Save-FixtureCommit $unitUpstream 'two'
     $unitHead = Get-Head $unitUpstream
+    # A lookup uses its own exit code, not the one that an earlier command left.
+    $global:LASTEXITCODE = 1
+    Assert-True ((Get-SkillSourceRevision -RepoPath $unitUpstream -SourcePath 'skills/x') -ceq (Get-Head $unitUpstream 'HEAD:skills/x')) 'a source revision is found after an earlier command failed'
     $unitAdaptation = Join-Path $unitRoot 'x'
     Set-FixtureFile (Join-Path $unitAdaptation 'skill.json') "{`"name`":`"x`",`"version`":null,`"upstream`":{`"commit`":`"$unitBase`"}}"
     Set-FixtureFile (Join-Path $unitAdaptation 'SKILL.md') "---`nname: x`ndescription: Ours`n---`n# Ours`n"
@@ -237,6 +240,17 @@ try {
     Assert-True ((Read-FixtureText (Join-Path $originRoot 'adapt/SKILL.md')) -like '*description: Upstream adapt*') 'origin installs the original of an adapted skill'
     $verified = @(& $verifyScript -RepoRoot $checkout -SkillsPath $globalRoot -Name up-ref)
     Assert-True (($verified -join ' ') -like '*1 of them install an original*') 'verification checks an original by its recorded source'
+
+    # A skill that is not committed yet has no committed version, so the install records no merge base.
+    $committedCatalog = Read-FixtureText (Join-Path $checkout 'catalog.json')
+    Set-FixtureFile (Join-Path $checkout 'catalog.json') (ConvertTo-Json -InputObject @([ordered]@{ name = 'draft'; description = 'Fixture draft'; path = 'skills/core/draft'; version = $null }))
+    Set-FixtureFile (Join-Path $checkout 'skills/core/draft/skill.json') (ConvertTo-Json -InputObject ([ordered]@{ name = 'draft'; version = $null; description = 'Fixture draft' }))
+    Set-FixtureFile (Join-Path $checkout 'skills/core/draft/SKILL.md') "---`nname: draft`ndescription: Fixture draft`n---`n# draft`n"
+    & $installScript -Name draft @originInstall | Out-Null
+    $draftMetadata = Get-Content -LiteralPath (Join-Path $originRoot 'draft/.skillvault-install.json') -Raw | ConvertFrom-Json
+    Assert-True ($draftMetadata.sourceCheckout -ceq $checkoutPath -and -not $draftMetadata.sourceRevision) "an uncommitted skill records no merge base: $($draftMetadata | ConvertTo-Json -Compress)"
+    Set-FixtureFile (Join-Path $checkout 'catalog.json') $committedCatalog
+    Remove-Item -LiteralPath (Join-Path $checkout 'skills/core/draft') -Recurse -Force
 
     # Refresh 1 merges upstream changes into the adaptation and pushes; refresh 2 brings them to the checkout and installed copies.
     $result = Invoke-Refresh

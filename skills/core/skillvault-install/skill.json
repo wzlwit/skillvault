@@ -1,7 +1,7 @@
 {
   "name": "skillvault-install",
   "title": "SkillVault Install",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "ownershipProtocol": 1,
   "runtimeInterfaces": {
     "compatibility": 1,
