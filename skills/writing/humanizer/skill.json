@@ -19,7 +19,7 @@
     "repo": "https://github.com/blader/humanizer",
     "path": ".",
     "version": "latest",
-    "commit": "b48c832f0f809c1b5658edbb838c2521b72f2413",
+    "commit": "772ddef05eaca885ea74a24eb3ff56c96a200a3b",
     "license": "MIT"
   },
   "install": {
