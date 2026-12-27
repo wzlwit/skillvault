@@ -60,7 +60,7 @@ replaces an unavailable explicit target, or overrides a stricter source-specific
 ## Original
 
 <!-- upstream:begin -->
-<!-- Original: https://github.com/github/awesome-copilot skills/github-issues at d6131471b85fbb4799e64175ebc42c9309ecc28a. Refresh replaces this section; put SkillVault changes outside it. -->
+<!-- Original: https://github.com/github/awesome-copilot skills/github-issues at 72b50b3a8e3730d0d4f715cb8202740894414f74. Refresh replaces this section; put SkillVault changes outside it. -->
 
 # GitHub Issues
 
