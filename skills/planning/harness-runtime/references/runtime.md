@@ -192,9 +192,9 @@ authorized session-agent path instead of inventing grants or treating unknown ca
 | `maxMinutes` | Optional inherited time cap per agent or shared validation phase; no fabricated default |
 | `maxCredits` | Optional inherited CLI credit ceiling; omission means no cap (native account limits only), not a billing guarantee. The CLI refuses a declared cap below 30 |
 | `maxTasksPerCycle` | Optional positive inherited cap; otherwise the existing task set bounds one invocation |
-| `secondReviewer` | Inherit the choice; otherwise the review panel's second-family reviewer runs in every pass; explicit false keeps one reviewer. The former name `criticalReview` is still read |
+| `secondReviewer` | Inherit the choice; otherwise one reviewer runs, in `/harness-review` and in development; true runs both in every Changes pass, and explicit false keeps one reviewer even when a request asks for both. See [Review Panel](#review-panel). The former name `criticalReview` is still read |
 | `fullPass` | Inherit the choice; otherwise false, so reviews and development run the Full pass only when a request or the `broad` level asks for it; true runs it in every review round. See [Full Pass](#full-pass) |
-| `fullPanel` | Inherit the choice; otherwise false, so the Full pass runs the Claude Opus reviewer alone; true runs both panel reviewers in it when it runs. See [Full Pass](#full-pass) |
+| `fullPanel` | Inherit the choice; otherwise false, so the Full pass runs the Claude Opus reviewer alone; true runs both panel reviewers in it when it runs, and in every Changes pass. See [Full Pass](#full-pass) |
 | `allowedTools` | Inherit approved CLI permission patterns; otherwise keep native grants without adding allow-all |
 | `availableTools` | Inherit available CLI tool names; otherwise native availability, constrained by explicit policy |
 | `validationCommands` | Inherit applicable executable/argument checks or discover supported repository test scripts |
@@ -226,53 +226,76 @@ validation unverified until it runs; missing configuration never yields a false 
 
 ## Review Panel
 
-Every Changes pass in `/harness-review` and development runs uses two independent read-only
-reviewers: the strongest allowed GPT model and the strongest allowed Claude Opus model, each at `max`
-effort. The Full pass is off by default; when on, it runs one of them, the Claude Opus reviewer
-(owner decisions, 2026-10-21 and 2026-10-28); see [Full Pass](#full-pass). Each family takes its
-candidates in this
-order: runner-context `profiles` in that family, then the bundled default list
-`scripts/review-models.json`. That list holds the owner's ranking,
-strongest first, as Copilot CLI IDs; `gpt-6-astra` leads the GPT family. The runner's own model,
-whether from the project or the session, never replaces a listed model: it reviews only when
-restrictions allow no profile or listed model in its family. Every `allowedModels` restriction
-filters all of these. Default candidates start at `max` effort and `long_context`; profiles use
-their declared efforts and contexts.
+The panel has two independent read-only reviewers: first the newest allowed Claude Opus model, then
+the newest allowed GPT model, each at `max` effort. By default only the first one runs, in
+`/harness-review` and in `/harness-dev` (owner decision, 2026-12-27). Both run the Changes pass only
+when asked:
+
+- For one request: plain words such as "both reviewers" with `/harness-review`
+  (`Review -SecondReviewer`) or with `/harness-dev <task>` (`Dev -Id <task> -SecondReviewer`), or
+  "both on full" (`-FullPanel`), which runs both in the Full pass too. Development saves the request
+  on the task, so a later pickup keeps it; any other named development request returns the task to
+  the default.
+- For every run of the project: `runner.secondReviewer: true` or `runner.fullPanel: true` in the
+  project configuration, or inherited from the session's runner context.
+
+`runner.secondReviewer: false` keeps one reviewer in every pass, even when a request asks for both.
+The Full pass is off by default; when on, it runs the first reviewer (owner decisions, 2026-10-21 and
+2026-10-28); see [Full Pass](#full-pass). The runtime provides interface `review-panel` 1 for the
+one-reviewer default and `-SecondReviewer`; `harness-review` and `harness-dev` require it.
+
+The default model list is dynamic. `scripts/review-models.json` holds the families, the ranking rule,
+and a bundled list: the newest version first, and for GPT the Astra models before the other tiers.
+Each scheduled refresh (`/harness-schedule refresh <duration>`) applies that rule to GitHub's table of
+the models that the Copilot CLI supports, and saves the result in
+`~/.copilot/skillvault/review-models.json`. Reviews use the saved list, unless it is damaged or older
+than the bundled one. A failed update keeps the last list and does not change the refresh result.
+Without a refresh schedule, reviews use the bundled list, which SkillVault updates bring.
+
+A list that the user sets is fixed. Runner-context `profiles` replace the default list of their
+family. `allowedModels` limits every source to the models that it names, and it adds those that the
+default list does not have. The runner's own model, whether from the project or the session, never
+replaces a listed model: it reviews only when no profile or listed model in its family is allowed.
+Default candidates start at `max` effort and `long_context`; profiles use their declared efforts and
+contexts.
 
 - Inspect the list with `/harness-setup policy list limits` or `Context`: each family
   shows its models, which ones `allowedModels` permits, and the reviewers the next Changes pass will
-  try; `fullPass` lists the models the Full pass starts with when it's on.
-  Narrow the list by declaring `allowedModels`; reorder or update it by editing the bundled file.
-- The CLI has no command that lists models, so availability is checked when a reviewer starts. The CLI
+  try; `fullPass` lists the models the Full pass starts with when it's on, and `listUpdated` is the
+  date of the default list. `Context -Id <task>` includes the request saved on that task. Fix the
+  list by declaring `allowedModels`; change the ranking by editing the bundled file.
+- The CLI has no documented command that lists the models of an account, so availability is checked
+  when a reviewer starts. The CLI
   rejects an unavailable model, or an effort level that model doesn't accept, before any model work,
   so trying it costs nothing. The runtime then tries the next lower effort, or the next model, and
   records what it skipped; later passes in the same run start from the choice that worked. The CLI
   accepts any context tier, so context needs no fallback.
 - If no model of a family is available, that reviewer is dropped and the result and report say "Only
-  one reviewer ran" with the models tried. If neither family has one, the runner's own model (or
-  `auto`) reviews alone. Restrictions that exclude a family leave one reviewer and say why.
-  `runner.secondReviewer: false` also keeps one reviewer in every pass, the Full pass included: the
-  strongest allowed one, GPT first.
+  one reviewer ran" with the models tried. When it was the only reviewer of the pass, the other
+  family takes its place. If neither family has one, the runner's own model (or `auto`) reviews
+  alone. Restrictions that exclude a family leave one reviewer and say why.
 - `/pr-review`'s approved profile (`-RunnerProfile` callers get one reviewer), and a runner model that
   reviews because nothing listed is allowed, are never replaced: a CLI rejection fails that pass.
 - When the session runs the reviewers itself as sub-agents, the attended agent fallback, it sets each
-  sub-agent's model explicitly to its family's first allowed profile or listed model, with reasoning
+  sub-agent's model explicitly: the first model of a fixed list, or else the newest model of the family
+  that the host offers for sub-agents, by the same ranking rule. It uses reasoning
   effort `max`, or the highest the host accepts, and long context. It never leaves the model to the
-  host's default or uses the session's own model. It runs the Full pass only when it's on, and then
-  starts only the Claude Opus sub-agent unless both are asked for. It starts them in the background
-  as general-purpose
-  agents told to stay read-only, never the host's Code Review agent type: launching that type switches
-  the whole chat to it, and when the host switches the chat back, every agent still running in the
-  chat stops. It then ends its turn and reads each result when that reviewer finishes, instead of
-  waiting inside a turn, so it can answer the user meanwhile.
-- The reviewers run at the same time on the same pinned snapshot, inside the existing run lock.
+  host's default or uses the session's own model. It starts only the Claude Opus sub-agent in each
+  pass, unless both are asked for, and it runs the Full pass only when it's on. It starts them in
+  the background as general-purpose agents told to stay read-only, never the host's Code Review
+  agent type: launching that type switches the whole chat to it, and when the host switches the chat
+  back, every agent still running in the chat stops. It then ends its turn and reads each result
+  when that reviewer finishes, instead of waiting inside a turn, so it can answer the user
+  meanwhile.
+- Two reviewers run at the same time on the same pinned snapshot, inside the existing run lock.
   `maxParallelReviewers: 1` in the limits (`/harness-setup policy set limits <file>`) runs them one after the other.
 - Findings are merged by exact file, line, and message, and record which reviewers reported them. A
   pass with both reviewers is clean only when both are clean, blocked when either is blocked, and has
   no new findings only when neither reports one. A failed reviewer fails the pass after both finish;
   the other result stays in the report, and nothing retries automatically after model work starts.
 - Run records list the models and efforts; reports name each reviewer with its effort, context, and
-  skipped choices. Fixtures point `SKILLVAULT_REVIEW_MODELS` at a temporary list instead of the bundle.
+  skipped choices. Fixtures point `SKILLVAULT_REVIEW_MODELS` at a temporary fixed
+  list, or `SKILLVAULT_MODEL_TABLE` at a local copy of the table.
 
 ### Full Pass
 
@@ -297,17 +320,17 @@ When it runs, it runs one reviewer by default, the panel's Claude Opus reviewer 
 2026-10-21). Both panel reviewers run it only when asked:
 
 - For one request: plain words such as "both on full" with `/harness-review` (`Review -FullPanel`) or
-  with `/harness-dev <task>` (`Dev -Id <task> -FullPanel`). Either also turns the Full pass on.
-  Development saves the request on the task, like `-FullPass`.
+  with `/harness-dev <task>` (`Dev -Id <task> -FullPanel`). Either also turns the Full pass on, and
+  the Changes pass runs both too. Development saves the request on the task, like `-FullPass`.
 - For every run of the project: `runner.fullPanel: true` in the project configuration, or inherited
-  from the session's runner context. It picks the reviewers; it doesn't turn the Full pass on.
+  from the session's runner context. It picks the reviewers of both passes; it doesn't turn the Full
+  pass on.
 
-When the panel has no Claude Opus reviewer, because restrictions exclude the family,
-`runner.secondReviewer` is false, or the CLI accepted no Claude Opus model in the Changes pass, the
-remaining reviewer runs the Full pass. When the CLI accepts no Claude Opus model in the Full pass
-itself, the GPT reviewer takes its place there; the runner's own model never replaces a listed
-reviewer that is available. The Changes pass keeps the whole panel, and `/pr-review` keeps its one
-profile. Reports name the Full pass reviewers, and standalone results and run records add
+When the panel has no Claude Opus reviewer, because restrictions exclude the family or the CLI
+accepted no Claude Opus model in the Changes pass, the remaining reviewer runs the Full pass. When
+the CLI accepts no Claude Opus model in the Full pass itself, the GPT reviewer takes its place
+there; the runner's own model never replaces a listed reviewer that is available. `/pr-review` keeps
+its one profile. Reports name the Full pass reviewers, and standalone results and run records add
 `fullPassReviewers` and `fullPassNote`. The runtime provides interface `full-pass` 2 for this, with
 `-FullPass`; `harness-review`, `harness-dev`, and `pr-review` require it.
 
@@ -339,6 +362,9 @@ A local round whose changed files are all documentation or configuration starts 
   blocked, partial, or interrupted one, or the last review's report is gone or can't be read; in
   development, the task's last review started but didn't complete, a commit moved the round's base,
   or the task was saved before this version and hasn't completed a review yet.
+- A request for both reviewers also keeps the review when only one ran in the last one, because the
+  second reviewer has not read the code. In development, "both reviewers" sends such a task back to
+  its Changes review, also from the Full pass or the after-review tests.
 - Files are compared by their own sections of a local snapshot's diff, which uses Git's plain format,
   without external diff tools or submodule logs, so every changed file has a section of its own.
 - `/harness-review` then returns `Skipped`, with the changed files, records no run, and starts no
@@ -479,8 +505,8 @@ harness skills locate this same dependency instead of duplicating storage and ex
 | `Task` | List tasks, add with requirement fields, or use `-FollowUpOf <completed-id>` for a linked follow-up; optional source/revision/kind/priority/risk and `-RepositoryRef` |
 | `UpdateTask` | Exact `-Id` and supplied fields; revised completed requirements create a linked task; never update an active task contract or retarget an allocated task |
 | `Ref` | List references, upsert `-Source`/`-Note` with optional task `-Id`, or remove exact `-RemoveId` |
-| `Dev` | Existing `-Id`, ad-hoc fields, or `-FollowUpOf`; shares task update/intake, then optional `-Mode now` or queue-only `next`; runs the development review loop. A named request sets the task's review level: `-ReviewLevel broad` saves broad on it, otherwise blocking; likewise `-FullPass` saves the Full pass on it, otherwise off, `-FullPanel` both reviewers for it, otherwise one, and `-ReviewAnyway` the Changes review in rounds that change only documentation or configuration, otherwise skipped |
-| `Review` | Review ahead/working changes with optional `-RepositoryRef`, `-Scope`, `-BaseRef`, `-SecurityReview`, `-FullPass`, `-FullPanel`, `-ChangesOnly`, `-ReviewAnyway`, and `-ReviewLevel blocking\|broad` (default `blocking`; see [Review Levels](#review-levels)); the Changes pass uses the review panel. A whole-repository Fresh pass follows when no new findings appear only when the Full pass is on (`-FullPass`, `-FullPanel`, broad, or `runner.fullPass`), by the Claude Opus reviewer unless `-FullPanel` adds the other; `-ChangesOnly` keeps it off. With no changes, Fresh runs alone when on; otherwise the result is `NoChanges`. When only documentation or configuration changed since the last review, the result is `Skipped` unless `-ReviewAnyway`; see [Skipped Rounds](#skipped-rounds) |
+| `Dev` | Existing `-Id`, ad-hoc fields, or `-FollowUpOf`; shares task update/intake, then optional `-Mode now` or queue-only `next`; runs the development review loop. A named request sets the task's review level: `-ReviewLevel broad` saves broad on it, otherwise blocking; likewise `-SecondReviewer` saves both reviewers for its Changes review, otherwise one, `-FullPass` the Full pass, otherwise off, `-FullPanel` that pass with both reviewers in both passes, and `-ReviewAnyway` the Changes review in rounds that change only documentation or configuration, otherwise skipped |
+| `Review` | Review ahead/working changes with optional `-RepositoryRef`, `-Scope`, `-BaseRef`, `-SecurityReview`, `-SecondReviewer`, `-FullPass`, `-FullPanel`, `-ChangesOnly`, `-ReviewAnyway`, and `-ReviewLevel blocking\|broad` (default `blocking`; see [Review Levels](#review-levels)); the Changes pass runs the first reviewer of the [review panel](#review-panel), or both with `-SecondReviewer` or `-FullPanel`. A whole-repository Fresh pass follows when no new findings appear only when the Full pass is on (`-FullPass`, `-FullPanel`, broad, or `runner.fullPass`), by the Claude Opus reviewer unless `-FullPanel` adds the other; `-ChangesOnly` keeps it off. With no changes, Fresh runs alone when on; otherwise the result is `NoChanges`. When only documentation or configuration changed since the last review, the result is `Skipped` unless `-ReviewAnyway`; see [Skipped Rounds](#skipped-rounds) |
 | `TestConfig` | Import explicit `-DefinitionPath` JSON declarations without executing commands |
 | `Test` | List declarations and `pendingDefinitions`, or run `-Flow` with optional `-TestEnvironment`, task `-Id`, and timer `-Scheduled` |
 | `MonitorConfig` | Preview a `-DefinitionPath` declaration; apply with explicit `-Apply`, human `-Actor`, and `-Reason` |

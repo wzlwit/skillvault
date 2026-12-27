@@ -1,7 +1,7 @@
 {
   "name": "skillvault-install",
   "title": "SkillVault Install",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "ownershipProtocol": 1,
   "runtimeInterfaces": {
     "compatibility": 1,
@@ -12,7 +12,7 @@
   "status": "public",
   "visibility": "public",
   "kind": "agent",
-  "description": "[list|update|uninstall|clean|refresh] Alone: the catalog. Text: install it. Manage installed SkillVault copies and keep them current: install by exact name or a * pattern, list installed copies, update them from the local checkout, uninstall, clean up copies that load twice or conflict, and refresh from upstream. Shorthand: /sv-install. Clean shows overlaps, which skillvault-discover can evaluate; refresh scheduling delegates to harness-schedule. Edits no SkillVault source or application code except refresh's adaptation merges; skillvault-author owns skill authoring.",
+  "description": "[list|update|uninstall|clean|refresh] Alone: the catalog. Text: install it. Manage installed SkillVault copies and keep them current: install by exact name or a * pattern, list installed copies, update them from the local checkout or GitHub, uninstall, clean up copies that load twice or conflict, and refresh from upstream. Shorthand: /sv-install. Clean shows overlaps, which skillvault-discover can evaluate; refresh scheduling delegates to harness-schedule. Edits no SkillVault source or application code except refresh's adaptation merges; skillvault-author owns skill authoring.",
   "tags": [
     "bootstrap",
     "installer",
@@ -76,7 +76,7 @@
       "name": "repoPath",
       "required": false,
       "type": "string",
-      "description": "Explicit verified source checkout, named in plain words such as from C:\\path\\skillvault. Otherwise use the known C:\\repos\\skillvault checkout; never silently select a cache or another session's clone. Separate from the target project."
+      "description": "Explicit verified source checkout, named in plain words such as from C:\\path\\skillvault. Otherwise use the known C:\\repos\\skillvault checkout or, without one, download from GitHub; never silently select a cache or another session's clone. Separate from the target project."
     }
   ],
   "outputs": [

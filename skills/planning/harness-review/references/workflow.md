@@ -12,12 +12,14 @@ Before scripts, follow the installed `harness-runtime` guide's Script Permission
 Fallback procedure. Reuse approved access or request the missing command-scoped permission before
 execution. An attended agent fallback may review through authorized read-only tools with the same
 baseline, snapshot, independent-pass, and policy requirements. When it runs the reviewers as
-sub-agents, it sets each one's model explicitly to its family's first allowed model in the bundled
-list (`gpt-6-astra` and `claude-opus-5.5` today), with reasoning effort `max` and long context, never
-the host's default or the session's own model. It starts them in the background as read-only
-general-purpose agents, never the Code Review agent type, then ends its turn and reads each result
-as it arrives; Review Panel in the runtime guide explains why. Missing coverage or unavailable
-recording stays explicit; do not turn script unavailability into permission to edit or run PR code.
+sub-agents, it starts only the Claude Opus one, unless both reviewers are asked for. It sets each
+one's model explicitly to the newest model that the host offers: Claude Opus first, and for the
+second reviewer GPT, with Astra before the other tiers. A list fixed by `profiles` or
+`allowedModels` comes before that. It uses reasoning effort `max` and long context, never the host's
+default or the session's own model. It starts them in the background as read-only general-purpose
+agents, never the Code Review agent type, then ends its turn and reads each result as it arrives;
+Review Panel in the runtime guide explains why. Missing coverage or unavailable recording stays
+explicit; do not turn script unavailability into permission to edit or run PR code.
 
 ## Scope and Baseline
 
@@ -78,28 +80,32 @@ Follow the runtime's Reuse or New procedure when selecting an additional reviewe
 Show matching agents and confirm **Reuse (singleton) or New?** unless already specified. Reuse
 means a compatible agent definition/profile, not a developer conversation or stale verdict.
 New reviewers stay read-only, keep the task/snapshot association, and retain separate evidence.
-A Fresh pass that's turned on and the panel's second reviewer are part of the existing request and need
-no extra instance prompt.
+A Fresh pass or a second reviewer that's turned on is part of the existing request and needs no extra
+instance prompt.
 
-The Changes pass uses the runtime's Review Panel: two independent read-only reviewers, the strongest
-allowed GPT model and the strongest allowed Claude Opus model. Candidates come from approved
-runner-context `profiles` or, by default, the harness's bundled model list (the owner's ranking,
-strongest first), narrowed by `allowedModels`; the session's or project's own model never replaces
-them. Each starts at `max` effort and long context; the
-CLI rejects an unavailable model or unsupported effort before any model work, and the runtime moves to
-the next choice at no cost. The two review the same pinned snapshot at the
-same time unless `maxParallelReviewers` is 1, which runs them one after the other. Their findings are
-merged; the pass is clean only when both are clean, blocked when either is blocked, and has no new
-findings only when neither reports one. When restrictions or availability leave one family, or
-`runner.secondReviewer` is `false`, one reviewer runs and the result and report say why. A failed
-reviewer fails the pass after both finish; the other result stays in the report as evidence.
+The Changes pass uses the runtime's Review Panel. By default, one independent read-only reviewer
+runs it: the newest allowed Claude Opus model (owner decision, 2026-12-27). The second reviewer, the
+newest allowed GPT model, joins when the request asks for both, with "both reviewers"
+(`-SecondReviewer`) or "both on full" (`-FullPanel`), or when the project sets
+`runner.secondReviewer: true` or `runner.fullPanel: true`. An explicit
+`runner.secondReviewer: false` keeps one reviewer even then. Candidates come from approved
+runner-context `profiles` or, by default, the harness's model list, which the scheduled refresh
+keeps current; `allowedModels` fixes the choice. The session's or project's own model never replaces
+them. Each reviewer starts at `max` effort and long context; the CLI rejects an unavailable model or
+unsupported effort before any model work, and the runtime moves to the next choice at no cost. When
+the CLI accepts no Claude Opus model, GPT reviews instead. Two reviewers read the same pinned
+snapshot at the same time unless `maxParallelReviewers` is 1, which runs them one after the other.
+Their findings are merged; the pass is clean only when both are clean, blocked when either is
+blocked, and has no new findings only when neither reports one. When one reviewer runs, the result
+and report say why. A failed reviewer fails the pass after both finish; the other result stays in
+the report as evidence.
 
 The Full pass is off unless turned on as above; "changes only" (`-ChangesOnly`) keeps it off even
 when the project turns it on. When it runs, it runs one reviewer, the panel's Claude Opus reviewer,
 unless the request asks for both ("both on full", `-FullPanel`) or the project sets
-`runner.fullPanel: true`; then the whole panel runs it as above. Without a usable Claude Opus model,
-the GPT reviewer runs it instead. Full Pass in the runtime guide defines the fallbacks. The report
-names the Full pass reviewers.
+`runner.fullPanel: true`; then both run it, and the Changes pass too. Without a usable Claude Opus
+model, the GPT reviewer runs it instead. Full Pass in the runtime guide defines the fallbacks. The
+report names the Full pass reviewers.
 
 A round that changed only documentation or configuration starts no Changes reviewer (owner decision,
 2026-11-05). The round is what changed since the last comparable review that ran, or the whole change
@@ -110,8 +116,9 @@ The script returns `Skipped` with the changed files and records no run; with the
 Full pass runs alone instead. A finding from the last review in a file the round didn't change keeps
 the review, so an unfixed finding is never skipped, and so do a later review that didn't finish clean
 or with findings, such as a blocked, partial, or interrupted one, and a last review whose report is
-gone or can't be read; earlier findings in the changed files are listed as not checked again. "review
-anyway" (`-ReviewAnyway`) runs the review regardless. PR review never skips.
+gone or can't be read; earlier findings in the changed files are listed as not checked again. A
+request for both reviewers keeps it too when only one ran last time, because the second one has not
+read the code. "review anyway" (`-ReviewAnyway`) runs the review regardless. PR review never skips.
 
 1. Start the review panel on the current snapshot at the selected level: `blocking` by default, or
    `broad` from the `broad` menu word (`-ReviewLevel broad`). Blocking reports only what blocks merging the change
@@ -187,14 +194,14 @@ to evade a limit. Fix-driven continuation uses the same approved review workflow
 beyond the panel or repeated attempts on unchanged code. PR review keeps its verified isolated
 workspace, single approved profile, and no-execution rules.
 
-Each script round uses one pass per snapshot, the Changes pass with up to two reviewer sessions, or
-two when the Full pass is on, which adds one session, or two when both are asked for. That makes at
-most 6 attempted sessions across two local restarts, 9 with the Full pass, or 12 with both. That
-churn bound does not limit rounds
-resumed after completed fixes. Each session retains its explicit, inherited, and native time/credit limits;
-outer run/scheduler budgets and pauses are never increased or reset. A restart can consume extra
-sessions, not extra permission. `runner.secondReviewer: false` keeps one reviewer per pass, here and
-in development. No failed worker session gets an automatic retry.
+Each script round uses one pass per snapshot, the Changes pass, or two when the Full pass is on. Each
+pass uses one reviewer session, or two when both reviewers run it. That makes at most 3 attempted
+sessions across two local restarts by default, 6 with the second reviewer or the Full pass, 9 with the
+two together, and 12 with both reviewers in both passes. That churn bound does not limit rounds
+resumed after completed fixes. Each session retains its explicit, inherited, and native time/credit
+limits; outer run/scheduler budgets and pauses are never increased or reset. A restart can consume
+extra sessions, not extra permission. `runner.secondReviewer: false` keeps one reviewer per pass,
+here and in development. No failed worker session gets an automatic retry.
 
 ## Differential Security Review
 
@@ -227,6 +234,7 @@ CC-BY-SA-4.0 license; it is loaded, not copied into this bundle. No `/dif-review
 /harness-review since origin/develop
 /harness-review since HEAD
 /harness-review security since main
+/harness-review both reviewers
 /harness-review full pass
 /harness-review review anyway
 /harness-review both on full
@@ -239,6 +247,7 @@ CC-BY-SA-4.0 license; it is loaded, not copied into this bundle. No `/dif-review
 & <harness-folder>/scripts/harness.ps1 -ProjectPath <root> -Action Review
 & <harness-folder>/scripts/harness.ps1 -ProjectPath <controller-folder> -Action Review -RepositoryRef R-001
 & <harness-folder>/scripts/harness.ps1 -ProjectPath <root> -Action Review -BaseRef <verified-ref> -SecurityReview
+& <harness-folder>/scripts/harness.ps1 -ProjectPath <root> -Action Review -SecondReviewer
 & <harness-folder>/scripts/harness.ps1 -ProjectPath <root> -Action Review -FullPass
 & <harness-folder>/scripts/harness.ps1 -ProjectPath <root> -Action Review -ReviewAnyway
 & <harness-folder>/scripts/harness.ps1 -ProjectPath <root> -Action Review -FullPanel

@@ -22,8 +22,8 @@ document, initialize the project, or start workers. Situations below are usage g
 2. For `policy list limits`, run its shared `scripts/harness.ps1 -ProjectPath <root> -Action Restrict`. Report the declared
    restrictions, configured runner permissions/model, effective numeric caps, and active pauses.
    Also list the review models from its `reviewPanel`: each family's models, which ones
-   `allowedModels` permits, the reviewers the next Changes pass will try, and `fullPass`, the models
-   the Full pass starts with when it's on.
+   `allowedModels` permits, the reviewers the next Changes pass will try, `fullPass`, the models
+   the Full pass starts with when it's on, and `listUpdated`, the date of the default list.
    Uninitialized projects are reported without creating state; creating the harness is a separate request.
 3. Follow the runtime's Runner Inheritance procedure: missing allowances use current-session or
   parent settings, then maximum verified/native capability. Pass `-RunnerContext` or
@@ -67,12 +67,13 @@ Concrete parent restrictions remain in force. Nonempty allowlists match exact va
 CLI permission patterns are compared as strings here and interpreted by the CLI when used.
 Do not use an empty list as a deny-all control; use an explicit safety pause to stop execution.
 Do not fill `allowedModels` from an editor screenshot: it is an allowlist, and available runtime models
-may differ. The review models come from the bundled default list described in the runtime's Review
-Panel, which skips models the CLI rejects; `allowedModels` only narrows that list.
+may differ. Without it, the review models come from the dynamic default list described in the runtime's
+Review Panel. With it, reviews use only the models that it names, so a newer model needs a new
+declaration.
 
 | Field | Enforced boundary |
 | --- | --- |
-| `allowedModels` | Explicit model names allowed for every agent session; narrows the review model list but does not select a model |
+| `allowedModels` | Explicit model names allowed for every agent session; fixes the review models to these names |
 | `allowedTools` | Permitted `runner.allowedTools` permission strings; never adds an approval |
 | `availableTools` | Allowed exposed tool names, including the review tools `view`, `glob`, `grep` |
 | `deniedTools` | Additional CLI `--deny-tool` patterns; existing read-only review denials remain |
@@ -88,8 +89,8 @@ Panel, which skips models the CLI rejects; `allowedModels` only narrows that lis
 Numeric caps, when supplied, use the stricter of the inherited and project ceilings. Omitted
 caps use existing host/native allowances without an invented number. The runner serializes development, independent review, and tests
 with one shared lock, so only one run is active per controller; that concurrency is fixed at one, not
-configurable to a larger value. Inside one review pass, the two panel reviewers run at the same time
-on the same pinned snapshot unless `maxParallelReviewers` is 1.
+configurable to a larger value. When both panel reviewers run a review pass, they run at the same
+time on the same pinned snapshot unless `maxParallelReviewers` is 1.
 
 An explicit no-additional-restriction declaration can use the following markers. Nothing is
 installed or granted automatically, and inherited limits still apply:

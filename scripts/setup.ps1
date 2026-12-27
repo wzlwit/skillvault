@@ -3,7 +3,16 @@ param(
     [string]$Revision = 'main',
     [string]$GlobalSkillsPath = (Join-Path $HOME '.copilot/skills'),
     [switch]$Force,
-    [switch]$NonInteractive
+    [switch]$NonInteractive,
+    # Without -Select, setup installs the bootstrap skills. The bundled install-online.ps1 of
+    # skillvault-install passes the options below, so keep their names.
+    [string[]]$Select,
+    [ValidateSet('default', 'global', 'project')][string]$Scope = 'default',
+    [string]$ProjectPath = (Get-Location).ProviderPath,
+    [ValidateSet('default', 'adapt', 'origin')][string]$Variant = 'default',
+    [switch]$Preview,
+    [switch]$ShowCatalog,
+    [switch]$ConfirmStopped
 )
 
 function Read-SetupResponse {
@@ -122,10 +131,20 @@ function Invoke-SkillVaultSetup {
         [string]$Revision,
         [string]$GlobalSkillsPath,
         [switch]$Force,
-        [switch]$NonInteractive
+        [switch]$NonInteractive,
+        [string[]]$Select,
+        [string]$Scope = 'default',
+        [string]$ProjectPath = (Get-Location).ProviderPath,
+        [string]$Variant = 'default',
+        [switch]$Preview,
+        [switch]$ShowCatalog,
+        [switch]$ConfirmStopped
     )
 
     $ErrorActionPreference = 'Stop'
+    # A caller that uses -File passes a list as one comma-separated string.
+    $queries = @($Select | Where-Object { $_ } | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if (-not $queries.Count -and -not $ShowCatalog -and ($Select -or $Preview)) { throw 'Supply a skill name, or a name pattern with *.' }
     $api = 'https://api.github.com/repos/wzlwit/skillvault'
     $headers = @{ Accept = 'application/vnd.github+json'; 'User-Agent' = 'SkillVault-Setup' }
     $commit = Invoke-RestMethod -Uri "$api/commits/$([uri]::EscapeDataString($Revision))" -Headers $headers
@@ -144,26 +163,67 @@ function Invoke-SkillVaultSetup {
     $downloaded = New-Object 'System.Collections.Generic.HashSet[string]'
     $downloadParameters = @{ Root = $downloadRoot; Revision = $resolvedRevision; Tree = $tree.tree; Downloaded = $downloaded }
     try {
+        Save-SetupFile @downloadParameters -RelativePath 'catalog.json'
+        $catalog = Get-Content -LiteralPath (Join-Path $downloadRoot 'catalog.json') -Raw | ConvertFrom-Json
+        $folders = @{}
+        foreach ($item in $tree.tree) { if ($item.type -ceq 'tree') { $folders[$item.path] = [string]$item.sha } }
+        $folderRevisions = @{}
+        foreach ($entry in $catalog) { $folderRevisions[$entry.name] = $folders[$entry.path] }
+        if ($ShowCatalog) {
+            $skills = @($catalog | Select-Object name, version, description, path, @{ Name = 'revision'; Expression = { $folderRevisions[$_.name] } })
+            return [pscustomobject]@{ Revision = $resolvedRevision; Skills = $skills } | ConvertTo-Json -Depth 4
+        }
+
         $helperPath = 'skills/core/skillvault-install/scripts/skill-files.ps1'
-        foreach ($path in @('scripts/bootstrap-skills.json', 'catalog.json', $helperPath, 'skills/core/skillvault-install/scripts/skill-ownership.ps1', 'skills/core/skillvault-install/scripts/skill-transactions.ps1')) {
+        foreach ($path in @('scripts/bootstrap-skills.json', $helperPath, 'skills/core/skillvault-install/scripts/skill-ownership.ps1', 'skills/core/skillvault-install/scripts/skill-transactions.ps1')) {
             Save-SetupFile @downloadParameters -RelativePath $path
         }
         . (Join-Path $downloadRoot $helperPath)
-        $names = @(Read-BootstrapSkillNames -RepositoryRoot $downloadRoot)
-        $catalog = Get-Content -LiteralPath (Join-Path $downloadRoot 'catalog.json') -Raw | ConvertFrom-Json
-        foreach ($name in $names) {
+        $names = @(if ($queries.Count) { $queries | ForEach-Object { Find-SkillCatalogEntry -Catalog $catalog -Query $_ } | ForEach-Object { $_.name } | Select-Object -Unique }
+            else { Read-BootstrapSkillNames -RepositoryRoot $downloadRoot })
+        $sourcePaths = @{}
+        $bundles = New-Object 'System.Collections.Generic.List[string]'
+        $bundles.AddRange([string[]]$names)
+        for ($index = 0; $index -lt $bundles.Count; $index++) {
+            $name = $bundles[$index]
             $entries = @($catalog | Where-Object { $_.name -ceq $name })
-            if ($entries.Count -ne 1) { throw "Bootstrap skill must occur exactly once in the catalog: $name" }
+            if ($entries.Count -ne 1) { throw "Skill must occur exactly once in the catalog: $name" }
             $sourcePath = [string]$entries[0].path
             if ($sourcePath -cnotmatch ('^skills/[a-z0-9]+(-[a-z0-9]+)*/' + [regex]::Escape($name) + '$')) {
                 throw "Unsafe catalog path for ${name}: $sourcePath"
             }
             $resources = @($tree.tree | Where-Object { $_.path.StartsWith($sourcePath + '/', [System.StringComparison]::Ordinal) })
-            if ($resources.Count -eq 0) { throw "No resources found for bootstrap skill: $name" }
+            if ($resources.Count -eq 0) { throw "No resources found for skill: $name" }
             foreach ($resource in $resources) {
                 if ($resource.type -ceq 'tree' -and $resource.mode -ceq '040000') { continue }
                 Save-SetupFile @downloadParameters -RelativePath $resource.path
             }
+            $sourcePaths[$name] = $sourcePath
+            if (-not $queries.Count -or $Variant -ceq 'origin') { continue }
+            $manifest = Get-Content -LiteralPath (Join-Path $downloadRoot "$sourcePath/skill.json") -Raw | ConvertFrom-Json
+            foreach ($dependency in @($manifest.dependencies | Where-Object { $_ -and $folderRevisions.ContainsKey($_) })) {
+                if (-not $bundles.Contains($dependency)) { $bundles.Add($dependency) }
+            }
+        }
+        if ($queries.Count) {
+            Save-SetupFile @downloadParameters -RelativePath 'scripts/install-skills.ps1'
+            $installer = Join-Path $downloadRoot 'scripts/install-skills.ps1'
+            $installOptions = @{ RepoRoot = $downloadRoot; Scope = $Scope; ProjectPath = $ProjectPath; GlobalSkillsPath = $GlobalSkillsPath; Variant = $Variant }
+            $planned = @(& $installer -Name $bundles @installOptions -Preview | ConvertFrom-Json | ForEach-Object { $_ })
+            foreach ($item in $planned) {
+                # The download is temporary, so show the path in the repository instead.
+                if ($item.PSObject.Properties['SourcePath']) { $item.SourcePath = $sourcePaths[$item.Name] }
+                $item | Add-Member -NotePropertyMembers @{ Installed = (Test-Path -LiteralPath $item.TargetPath); Companion = $item.Name -cnotin $names }
+            }
+            # A companion that is already installed stays as it is; only a selected skill can replace a copy.
+            $kept = @($planned | Where-Object { $_.Companion -and $_.Installed } | ForEach-Object { $_.Name })
+            $planned = @($planned | Where-Object { $_.Name -cnotin $kept })
+            if ($Preview) { return [pscustomobject]@{ Revision = $resolvedRevision; Skills = $planned; KeptCompanions = $kept } | ConvertTo-Json -Depth 6 }
+
+            Write-Output "Downloaded $($downloaded.Count) required files at revision $resolvedRevision."
+            & $installer -Name @($planned | ForEach-Object { $_.Name }) @installOptions -SourceRevision $folderRevisions -Force:$Force -ConfirmStopped:$ConfirmStopped
+            if ($kept.Count) { Write-Output "Kept installed companions: $($kept -join ', ')" }
+            return
         }
         Save-SetupFile @downloadParameters -RelativePath 'scripts/install-global.ps1'
         Write-Output "Downloaded $($downloaded.Count) required files at revision $resolvedRevision."
@@ -177,5 +237,6 @@ function Invoke-SkillVaultSetup {
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
-    Invoke-SkillVaultSetup -Revision $Revision -GlobalSkillsPath $GlobalSkillsPath -Force:$Force -NonInteractive:$NonInteractive
+    Invoke-SkillVaultSetup -Revision $Revision -GlobalSkillsPath $GlobalSkillsPath -Force:$Force -NonInteractive:$NonInteractive -Select $Select -Scope $Scope `
+        -ProjectPath $ProjectPath -Variant $Variant -Preview:$Preview -ShowCatalog:$ShowCatalog -ConfirmStopped:$ConfirmStopped
 }

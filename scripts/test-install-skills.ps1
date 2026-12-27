@@ -335,6 +335,12 @@ try {
     Assert-True (Test-Path -LiteralPath $betaTarget) 'global default scope installs under the global skills root'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $alphaTarget '.git'))) 'source .git directory is excluded'
     Assert-True (Test-SkillContentEqual -Source $alphaSource -Target $alphaTarget) 'nested and binary content is copied byte for byte'
+    $installedPayload = Join-Path $alphaTarget 'nested\deep\payload.bin'
+    $payload = [System.IO.File]::ReadAllBytes($installedPayload)
+    [System.IO.File]::WriteAllBytes((Join-Path $alphaSource 'nested\deep\payload.bin'), [byte[]](0, 13, 10))
+    [System.IO.File]::WriteAllBytes($installedPayload, [byte[]](0, 10))
+    Assert-True (-not (Test-SkillContentEqual -Source $alphaSource -Target $alphaTarget)) 'line endings are ignored only in text files'
+    foreach ($file in @($installedPayload, (Join-Path $alphaSource 'nested\deep\payload.bin'))) { [System.IO.File]::WriteAllBytes($file, $payload) }
 
     $alphaMetadata = Get-Content -LiteralPath (Join-Path $alphaTarget '.skillvault-install.json') -Raw | ConvertFrom-Json
     Assert-True ('installedVersion' -in $alphaMetadata.PSObject.Properties.Name) 'install metadata keeps installedVersion'
@@ -537,6 +543,13 @@ try {
     Assert-True ([IO.File]::ReadAllText((Join-Path $migrationGlobal 'skillvault-install/.skillvault-install.json')) -ceq $fullMetadata) 'retiring a duplicate does not rewrite the current full-name metadata'
     $migrationPreview = & $migrationScript -ProjectPath $migrationProject -RepoPath $catalogRepository -Scope global -GlobalSkillsPath $migrationGlobal | ConvertFrom-Json
     Assert-True ($migrationPreview.preview -and $migrationPreview.retire[0].oldName -eq 'harness-root' -and $migrationPreview.retire[0].name -eq 'harness-setup' -and -not (Test-Path (Join-Path $migrationGlobal 'harness-runtime')) -and -not (Test-Path (Join-Path $migrationGlobal 'harness-setup'))) 'topic migration preview writes nothing and maps exact legacy names'
+    # Windows PowerShell reads JSON arrays differently, so its preview must give the same plan when it exists.
+    $windowsPowerShell = (Get-Command powershell.exe -ErrorAction SilentlyContinue).Source
+    if ($windowsPowerShell) {
+        $windowsPreview = & $windowsPowerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $migrationScript -ProjectPath $migrationProject -RepoPath $catalogRepository -Scope global -GlobalSkillsPath $migrationGlobal | Out-String | ConvertFrom-Json
+        Assert-True ((@($windowsPreview.install.name) -join ',') -ceq (@($migrationPreview.install.name) -join ',') -and
+            (@($windowsPreview.retire.oldName) -join ',') -ceq (@($migrationPreview.retire.oldName) -join ',')) 'Windows PowerShell plans the same topic migration'
+    }
     $migrationResult = & $migrationScript -ProjectPath $migrationProject -RepoPath $catalogRepository -Scope global -GlobalSkillsPath $migrationGlobal -Apply -Force -ConfirmStopped | ConvertFrom-Json
     Assert-True (-not (Test-Path -LiteralPath $legacyFolder) -and (Test-Path (Join-Path $migrationGlobal 'harness-setup/SKILL.md')) -and (Test-Path (Join-Path $migrationGlobal 'harness-runtime/scripts/harness.ps1'))) 'approved migration replaces the legacy registration with the canonical topic and its runtime'
     Assert-True ($migrationResult.backups.Count -eq 0 -and -not (Test-Path $env:SKILLVAULT_TRANSACTION_ROOT)) 'migration leaves only the approved canonical copies'

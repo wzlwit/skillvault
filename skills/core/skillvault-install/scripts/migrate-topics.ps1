@@ -22,7 +22,7 @@ if ($RepoPath) { $sourceOptions.RepoPath = $RepoPath }
 $source = & (Join-Path $PSScriptRoot 'resolve-source-repo.ps1') @sourceOptions
 if ($source.Status -ne 'Resolved') { throw 'A verified SkillVault source is required.' }
 $repositoryRoot = $source.RepoRoot
-$catalog = @(Get-Content -LiteralPath $source.CatalogPath -Raw | ConvertFrom-Json)
+$catalog = @(Get-Content -LiteralPath $source.CatalogPath -Raw | ConvertFrom-Json | ForEach-Object { $_ })
 foreach ($selectedName in $SelectedNames) {
     if ($selectedName -cnotin $catalog.name) { throw "Select an exact canonical catalog name: $selectedName" }
 }

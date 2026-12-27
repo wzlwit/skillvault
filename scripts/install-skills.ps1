@@ -11,6 +11,8 @@ param(
     [string]$SourceRepo = 'https://github.com/wzlwit/skillvault.git',
     [ValidateSet('default', 'adapt', 'origin')][string]$Variant = 'default',
     [string]$UpstreamCachePath = (Join-Path $HOME '.copilot/skillvault-cache/originals'),
+    # The online setup passes the Git tree of each downloaded skill folder, because its source is not a checkout.
+    [hashtable]$SourceRevision = @{},
     [switch]$Force,
     [switch]$ConfirmStopped
 )
@@ -161,6 +163,7 @@ foreach ($plannedInstall in $plannedInstalls) {
         $baseRevision = if ($plannedInstall.Pin) { $plannedInstall.Pin.Revision } else { Get-SkillSourceRevision -RepoPath $checkoutRoot -SourcePath $plannedInstall.CatalogPath }
         if ($baseRevision) { $metadata['sourceRevision'] = $baseRevision }
     }
+    elseif ($SourceRevision[$plannedInstall.Name]) { $metadata['sourceRevision'] = [string]$SourceRevision[$plannedInstall.Name] }
 
     $installResult = Copy-SkillInstallation -Source $plannedInstall.SourcePath -TargetRoot $plannedInstall.TargetRoot -Name $plannedInstall.Name -Metadata $metadata -Force:$Force -OwnershipLease $updateLease
     Write-Output "Installed skill: $($installResult.Name) [$($plannedInstall.Scope)] -> $($installResult.Path)$(if ($plannedInstall.Pin) { " from tag $($plannedInstall.Pin.Tag)" })"

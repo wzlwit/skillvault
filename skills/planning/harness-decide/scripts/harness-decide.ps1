@@ -150,7 +150,8 @@ $record = [pscustomobject][ordered]@{
     supersedes = $supersedes
 }
 $decisions = @($decisions | Where-Object { $_.id -ne $newId }) + @($record)
-$csvLines = @($decisions | Select-Object -Property $columns | ConvertTo-Csv -NoTypeInformation)
+# Windows PowerShell adds a type line. PowerShell 7.7 warns about the switch that omits it, so filter the line instead.
+$csvLines = @($decisions | Select-Object -Property $columns | ConvertTo-Csv | Where-Object { $_ -notlike '#TYPE *' })
 if (-not (Test-Path -LiteralPath $boardRoot)) { New-Item -ItemType Directory -Path $boardRoot -Force | Out-Null }
 $temporaryPath = Join-Path $boardRoot ('.decisions-' + [guid]::NewGuid().ToString('N') + '.tmp')
 $recordLock = [IO.File]::Open((Join-Path $boardRoot 'decisions.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)

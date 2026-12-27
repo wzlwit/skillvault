@@ -283,6 +283,8 @@ try {
     if ($defaultChoice.model -cne 'gpt-fixture-top' -or $defaultChoice.effort -cne 'max' -or $defaultChoice.context -cne 'long_context' -or (@($defaultChoice.options).model -join ',') -cne 'gpt-fixture-top,gpt-fixture-next,claude-opus-fixture-top') { throw 'The default PR reviewer did not come from the review model list, strongest first.' }
     $narrowedChoice = Select-PrReviewProfile ([pscustomobject]@{ prReview = $null; restrictions = [pscustomobject]@{ allowedModels = @('claude-opus-fixture-top') } }) $capabilities
     if ($narrowedChoice.model -cne 'claude-opus-fixture-top' -or @($narrowedChoice.options).Count -ne 1) { throw 'allowedModels did not narrow the default PR models.' }
+    $fixedChoice = Select-PrReviewProfile ([pscustomobject]@{ prReview = $null; restrictions = [pscustomobject]@{ allowedModels = @('claude-opus-unlisted') } }) $capabilities
+    if ($fixedChoice.model -cne 'claude-opus-unlisted') { throw 'An allowed model that the default list does not have was ignored.' }
     if ((Select-PrReviewProfile (Read-HarnessConfig $runtime) $capabilities).PSObject.Properties['options']) { throw 'Saved PR profiles gained automatic model fallback.' }
     $partialPreview = Set-PrReviewConfiguration $freshPaths ([pscustomobject]@{ prReview = [pscustomobject]@{ allowScheduled = $true } })
     if ($partialPreview.selection.model -cne 'gpt-fixture-top' -or $null -ne $partialPreview.effectiveRunner.maxMinutes -or $null -ne $partialPreview.effectiveRunner.maxCredits -or (Test-Path -LiteralPath $freshPaths.Config)) { throw 'A partial PR configuration did not keep defaults for omitted settings.' }

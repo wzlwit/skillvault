@@ -44,13 +44,16 @@ If those requirements cannot be met, continue only permitted investigation and r
    starts the task when idle and queues it when busy; `<id> now` adds `-Mode now`, which requests a
    cooperative checkpoint; `queue` adds `-Mode next`, which queues only; `broad` adds
    `-ReviewLevel broad`, saved on the task so a queued pickup still runs broad. Any other named
-   request returns the task to the `blocking` level. "full pass" adds `-FullPass`, "both on full"
-   `-FullPanel`, and "review anyway" `-ReviewAnyway`, each saved on the task the same way: its review
-   includes the Full pass, with both reviewers for "both on full", or keeps the Changes review in
-   rounds that change only documentation or configuration; any other named request returns the task
-   to the defaults. With no ID or input, `-Action Dev` selects
-   eligible queued work. The offer from `/harness-dev` alone, and `broad` with no task, names the next
-   ready task: queued work in pickup order first (now, interrupted, then next), otherwise the
+   request returns the task to the `blocking` level. Four more requests are saved on the task the
+   same way, and any other named request returns the task to the defaults: "both reviewers"
+   (`-SecondReviewer`) runs both reviewers in its Changes review, "full pass" (`-FullPass`) adds the
+   Full pass, "both on full" (`-FullPanel`) adds it and runs both reviewers in both passes, and
+   "review anyway" (`-ReviewAnyway`) keeps the Changes review in rounds that change only
+   documentation or configuration. When one reviewer already reviewed the task, "both reviewers"
+   sends it back to its Changes review, so that the second one reads that code too. With no ID or
+   input, `-Action Dev` selects eligible queued work. The offer from `/harness-dev` alone, and
+   `broad` with no task, names the next ready task: queued work in pickup order first (now,
+   interrupted, then next), otherwise the
    highest-priority ready task (Queued, Low risk, with scope and acceptance); a yes runs
    `-Action Dev -Id` with that task, adding `-ReviewLevel broad` for `broad`. Preserve interrupted work and report whether switching is pending or completed.
    Use the task's saved repository reference. For a new/unallocated task, a named repository
@@ -69,18 +72,20 @@ If those requirements cannot be met, continue only permitted investigation and r
      one fix round. The developer fixes the code without weakening, skipping, or deleting a test, or
      returns needs-decision when the environment caused the failure. Blocked or paused tests stop the
      task.
-   - The Changes pass uses the runtime's Review Panel: two independent read-only reviewers,
-     the strongest allowed GPT and Claude Opus models from the bundled default list (or approved
-     runner-context profiles), at `max` effort or the highest the CLI accepts, in parallel unless
-     `maxParallelReviewers` is 1. The developer's or session's model never replaces them. A pass is
-     clean only when both are clean. Unavailable models are
-     skipped at no cost; when only one family is usable, one reviewer runs and the result says so;
-     `runner.secondReviewer: false` keeps one reviewer. The whole-repository Full pass is off unless
-     the task asks for it ("full pass", "both on full", or `broad`) or the project sets
-     `runner.fullPass: true` (owner decision, 2026-10-28). When on, it runs the Claude Opus reviewer
-     alone unless the task was started with "both on full" (`-FullPanel`) or the project sets
-     `runner.fullPanel: true`; without a usable Claude Opus model, the GPT reviewer runs it (Full Pass
-     in the runtime guide).
+   - The Changes pass uses the runtime's Review Panel. By default, one independent read-only reviewer
+     runs it: the newest allowed Claude Opus model from the default list (or an approved
+     runner-context profile), at `max` effort or the highest the CLI accepts (owner decision,
+     2026-12-27). The second reviewer, the newest allowed GPT model, joins when the task was started
+     with "both reviewers" or "both on full", or when the project sets `runner.secondReviewer: true`
+     or `runner.fullPanel: true`; `runner.secondReviewer: false` keeps one reviewer even then. Two
+     reviewers run in parallel unless `maxParallelReviewers` is 1, and a pass with both is clean only
+     when both are clean. The developer's or session's model never replaces them. Unavailable models
+     are skipped at no cost; when no Claude Opus model is usable, GPT reviews instead and the result
+     says so. The whole-repository Full pass is off unless the task asks for it ("full pass",
+     "both on full", or `broad`) or the project sets `runner.fullPass: true` (owner decision,
+     2026-10-28). When on, it runs the Claude Opus reviewer alone unless the task was started with
+     "both on full" (`-FullPanel`) or the project sets `runner.fullPanel: true`; without a usable
+     Claude Opus model, the GPT reviewer runs it (Full Pass in the runtime guide).
    - Development reviews at the `blocking` level unless the task was started with `broad` (Review
      Levels in the runtime guide). At `blocking`, reviewers report only what blocks the task or
      merging its change, and the Full pass looks only for what the change breaks or leaves

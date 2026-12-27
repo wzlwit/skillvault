@@ -1,7 +1,7 @@
 {
   "name": "harness-schedule",
   "title": "Harness Schedule",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "ownershipProtocol": 1,
   "runtimeInterfaces": {
     "scheduler": 1

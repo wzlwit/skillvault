@@ -138,6 +138,17 @@ try {
     Assert-True ((Get-GitCallCount 'clone') -eq 1) 'skills sharing one source repository clone it once per run'
     Assert-True ((Get-FixtureMetadata $alphaTarget).installedAt -eq $stamp) 'an unchanged skill keeps installedAt'
     Assert-True ((Get-FixtureMetadata $betaTarget).installedAt -eq $stamp) 'an unchanged unversioned skill keeps installedAt'
+
+    # GitHub serves LF, but Git can write CRLF into the refresh cache.
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    foreach ($fileName in @('SKILL.md', 'skill.json')) {
+        $file = Join-Path $alphaTarget $fileName
+        $text = $latin1.GetString([System.IO.File]::ReadAllBytes($file))
+        $otherText = if ($text.Contains("`r`n")) { $text.Replace("`r`n", "`n") } else { $text.Replace("`n", "`r`n") }
+        [System.IO.File]::WriteAllBytes($file, $latin1.GetBytes($otherText))
+    }
+    Assert-True (-not (Invoke-Refresh)) 'a run with other line endings succeeds'
+    Assert-True ((Get-FixtureMetadata $alphaTarget).installedAt -eq $stamp) 'a copy that differs only in line endings is unchanged'
     foreach ($skippedTarget in $skippedTargets) {
         Assert-True ((Get-FixtureMetadata $skippedTarget).installedAt -eq $stamp) "pinned, unmanaged and project installs are untouched: $skippedTarget"
     }

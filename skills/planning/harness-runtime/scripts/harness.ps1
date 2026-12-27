@@ -27,6 +27,7 @@ param(
     [switch]$ChangesOnly,
     [switch]$FullPass,
     [switch]$FullPanel,
+    [switch]$SecondReviewer,
     [switch]$ReviewAnyway,
     [switch]$ConfirmStopped,
     [switch]$ConfirmLocation,
@@ -74,6 +75,8 @@ if ($ReviewLevel -and $Action -eq 'Dev' -and -not $Id -and -not $Title -and -not
 if ($FullPass -and $Action -notin @('Review', 'Dev')) { throw 'FullPass applies only to Review and to Dev for a named task.' }
 if ($FullPass -and $Action -eq 'Dev' -and -not $Id -and -not $Title -and -not $FollowUpOf) { throw 'FullPass on Dev needs the task it applies to: an Id or a new task.' }
 if ($FullPanel -and $Action -notin @('Review', 'Dev')) { throw 'FullPanel applies only to Review and to Dev for a named task.' }
+if ($SecondReviewer -and $Action -notin @('Review', 'Dev')) { throw 'SecondReviewer applies only to Review and to Dev for a named task.' }
+if ($SecondReviewer -and $Action -eq 'Dev' -and -not $Id -and -not $Title -and -not $FollowUpOf) { throw 'SecondReviewer on Dev needs the task it applies to: an Id or a new task.' }
 if ($ReviewAnyway -and $Action -notin @('Review', 'Dev')) { throw 'ReviewAnyway applies only to Review and to Dev for a named task.' }
 if ($ReviewAnyway -and $Action -eq 'Dev' -and -not $Id -and -not $Title -and -not $FollowUpOf) { throw 'ReviewAnyway on Dev needs the task it applies to: an Id or a new task.' }
 if ($FullPanel -and $Action -eq 'Dev' -and -not $Id -and -not $Title -and -not $FollowUpOf) { throw 'FullPanel on Dev needs the task it applies to: an Id or a new task.' }
@@ -245,7 +248,7 @@ switch ($Action) {
             task = $task
             repository = $repository
             effectiveRunner = $effectiveConfig.runner | Select-Object command, model, reasoningEffort, contextTier, workspaceMode, maxMinutes, maxCredits, maxTasksPerCycle, secondReviewer, fullPass, fullPanel, availableTools
-            reviewPanel = Get-HarnessReviewPanel $effectiveConfig
+            reviewPanel = Get-HarnessReviewPanel $effectiveConfig -Task $task
             testing = Get-HarnessTestingSummary $config
             references = @($state.references | Where-Object { $_.active -and (-not $_.taskId -or ($Id -and $_.taskId -eq $Id)) })
             instructionCandidates = @(foreach ($root in @($instructionRoots | Select-Object -Unique)) { 'AGENTS.md', '.github/copilot-instructions.md' | ForEach-Object { Join-Path $root $_ } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } })
@@ -304,7 +307,7 @@ switch ($Action) {
         finally { $runLock.Dispose() }
     }
     'Review' {
-        $result = Invoke-HarnessReview -Paths $paths -Scope $(if ($Scope) { $Scope } else { 'Current changes' }) -BaseRef $BaseRef -SecurityReview:$SecurityReview -ReviewLevel $(if ($ReviewLevel) { $ReviewLevel } else { 'blocking' }) -RepositoryRef $RepositoryRef -RunnerContext $RunnerContext -ChangesOnly:$ChangesOnly -FullPass:$FullPass -FullPanel:$FullPanel -ReviewAnyway:$ReviewAnyway
+        $result = Invoke-HarnessReview -Paths $paths -Scope $(if ($Scope) { $Scope } else { 'Current changes' }) -BaseRef $BaseRef -SecurityReview:$SecurityReview -ReviewLevel $(if ($ReviewLevel) { $ReviewLevel } else { 'blocking' }) -RepositoryRef $RepositoryRef -RunnerContext $RunnerContext -ChangesOnly:$ChangesOnly -FullPass:$FullPass -FullPanel:$FullPanel -SecondReviewer:$SecondReviewer -ReviewAnyway:$ReviewAnyway
         $result | ConvertTo-Json -Depth 10
         if ($result.status -in @('Failed', 'NeedsRecovery', 'blocked')) { throw "Independent review $($result.status). Inspect its recorded outcome and report." }
     }
@@ -325,11 +328,12 @@ switch ($Action) {
             $repositoryOptions = @{}
             if ($PSBoundParameters.ContainsKey('RepositoryRef')) { $repositoryOptions.RepositoryRef = $RepositoryRef }
             # A named development request sets that task's review level: broad from /hn-dev broad, otherwise blocking.
-            # It also decides whether the task runs the Full pass, and both reviewers in it: only when the request asks.
+            # It also decides whether the task runs the Full pass, and both reviewers: only when the request asks.
             if ($Action -eq 'Dev') {
                 $repositoryOptions.ReviewLevel = $(if ($ReviewLevel) { $ReviewLevel } else { 'blocking' })
                 $repositoryOptions.FullPass = [bool]$FullPass
                 $repositoryOptions.FullPanel = [bool]$FullPanel
+                $repositoryOptions.SecondReviewer = [bool]$SecondReviewer
                 $repositoryOptions.ReviewAnyway = [bool]$ReviewAnyway
             }
             $queued = Queue-HarnessTask -Paths $paths -Id $Id -Mode $queueMode -UseWorkingChanges:$UseWorkingChanges @repositoryOptions

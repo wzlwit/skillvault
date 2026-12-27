@@ -35,7 +35,8 @@ try {
     $defaultEmpty = & $scriptPath -ProjectPath $fixtureRoot | ConvertFrom-Json
     if ($defaultEmpty.Exists -or $defaultEmpty.Register -ine (Join-Path $fixtureRoot '.harness_sv/decisions.csv')) { throw 'The default register must be under .harness_sv.' }
     if (@(Get-ChildItem -LiteralPath $fixtureRoot -Force).Count) { throw 'Default decision inspection created files.' }
-    $initial = & $scriptPath -ProjectPath $fixtureRoot -Action Record -Question 'Initial decision' -Choice 'Keep it local' -Owner 'Fixture owner' | ConvertFrom-Json
+    # A caller of this script as a process gets warnings in the same output as the JSON, so none may appear.
+    $initial = & $scriptPath -ProjectPath $fixtureRoot -Action Record -Question 'Initial decision' -Choice 'Keep it local' -Owner 'Fixture owner' 3>&1 | Out-String | ConvertFrom-Json
     if ($initial.id -cne 'D-001' -or -not (Test-Path -LiteralPath (Join-Path $fixtureRoot '.harness_sv/decisions.csv'))) { throw 'Standalone recording did not create its register under .harness_sv.' }
     if (@(Get-ChildItem -LiteralPath $fixtureRoot -Force | Where-Object Name -NE '.harness_sv').Count) { throw 'Standalone decision recording wrote outside .harness_sv.' }
     $empty = & $scriptPath -ProjectPath $fixtureRoot -BoardPath 'board' | ConvertFrom-Json
@@ -50,7 +51,7 @@ try {
             New-TestDecision -Id ('D-{0:D3}' -f (100 + $number)) -Status 'Accepted' -RecordedAt ('2026-09-{0:D2}T12:00:00+00:00' -f $number)
         }
     )
-    $rows | Export-Csv -LiteralPath $registerPath -NoTypeInformation -Encoding UTF8
+    $rows | ConvertTo-Csv | Where-Object { $_ -notlike '#TYPE *' } | Set-Content -LiteralPath $registerPath -Encoding UTF8
     $before = [System.IO.File]::ReadAllText($registerPath)
     $bulletin = & $scriptPath -ProjectPath $fixtureRoot | ConvertFrom-Json
     $propertyNames = @($bulletin.PSObject.Properties.Name)

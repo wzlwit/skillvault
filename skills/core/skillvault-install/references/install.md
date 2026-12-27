@@ -56,7 +56,8 @@ Examples of invocations to recognize:
 - `/skillvault-install schedule-manage global v1.0.0` → install `schedule-manage`
   globally from its tag `schedule-manage/v1.0.0`.
 - `/skillvault-install update` → bring the approved managed installed skills in global scope and
-  the current project up to the local checkout, preserving pins unless explicitly changed.
+  the current project up to the local checkout or, without one, GitHub, preserving pins unless
+  explicitly changed.
 - `/skillvault-install harness-review project latest from C:\repos\skillvault` selects an exact source
   checkout while keeping the current project as the installation target.
 - `/skillvault-install grilling` → install SkillVault's adaptation of grilling.
@@ -80,12 +81,13 @@ Map "from <path>" to `-RepoPath <path>`. The installer selects only:
 
 There is no automatic fallback to `~/.copilot/skillvault-src`, the working directory, a temporary
 worktree, or any clone created by another session. If the known checkout is absent, including on
-platforms without that path, `NeedsSource` requires the user to name the actual checkout with
-"from <path>". A matching repository name, catalog layout, or Git origin alone does not approve another
-checkout. The resolver's Upsert mode belongs to the separate authoring workflow; do not select it
-to bypass this installation rule or override the known path with a discovered clone.
+platforms without that path, the resolver returns `NeedsSource`: continue as in
+[Without a Checkout](#without-a-checkout). A matching repository name, catalog layout, or Git origin
+alone does not approve another checkout. The resolver's Upsert mode belongs to the separate authoring
+workflow; do not select it to bypass this installation rule or override the known path with a
+discovered clone.
 
-Require `Status: Resolved`. Verification checks that the selected directory is the exact Git
+A checkout requires `Status: Resolved`. Verification checks that the selected directory is the exact Git
 root, contains `catalog.json` and `skills/`, and has one `origin` fetch URL identifying
 `github.com/wzlwit/skillvault` using standard HTTPS or SSH. Invalid explicit/known sources block
 installation without retargeting remotes or selecting another source. The helper uses PowerShell
@@ -104,17 +106,43 @@ claim they match the remote tip. Do not fetch, pull, reset, switch branches, or 
 install step. If a checkout or revision must be obtained, get approval for that exact destination
 and operation first, then re-resolve the explicit path. Never overwrite another session's work.
 
+### Without a Checkout
+
+A computer that only uses skills needs no clone. The bundled
+[online installer](../scripts/install-online.ps1) downloads the selected skills from one GitHub
+revision to a temporary folder, installs them with that revision's installer, and deletes the
+download. Never clone the repository, or ask for a clone, only to install or update a skill.
+
+```powershell
+& <install-skill-folder>/scripts/install-online.ps1
+& <install-skill-folder>/scripts/install-online.ps1 -Select 'grilling' -ProjectPath <project> -Preview
+& <install-skill-folder>/scripts/install-online.ps1 -Select 'grilling' -ProjectPath <project> -Revision <revision>
+```
+
+1. The first command returns the catalog: each skill's version, description, path, and Git tree.
+2. The second returns a preview and installs nothing: the `Revision`, the `Skills` with their targets,
+   and which of them are `Installed` already. A `Companion` is a skill that a selected one needs.
+   `KeptCompanions` are installed already and stay as they are; select one by name to replace it.
+3. The third installs the revision that the preview showed.
+
+Selection, scope, preview, and approval rules stay the same. `-Scope`, `-Variant`, `-Force`, and
+`-ConfirmStopped` mean the same as in the checkout installer. For `session`, read the skill's files
+from `https://raw.githubusercontent.com/wzlwit/skillvault/<revision>/<path>/`. The installed copies
+record no checkout, so refresh follows GitHub directly. A reference or an `origin` variant also needs
+Git. Pinned versions and `clean` need a checkout: say so, and ask for "from <path>". When GitHub cannot
+be reached, report that; do not use a cache or another clone.
+
 ## Behavior
 
 ### No `skillName` given (catalog exploration)
 
-1. Resolve the actual source checkout using Source Checkout above; do not synchronize a cache.
+1. Resolve the source using Source Checkout above; do not synchronize a cache.
 2. Read its current `catalog.json` and show the skills in a short table sorted by skill name: name,
    version, description, and the state here. Use the shared inventory to check
    `~/.copilot/skills/<name>` and the project's `.github/skills/<name>`: not installed, global, or
    this project; the installed version; whether the copy is pinned; and whether a managed `latest`
-   copy is behind the checkout, meaning its version or recorded source revision differs from the
-   checkout's. If the user asks for grouping, derive it from `path`. Keep `catalog.json` to its
+   copy is behind the source, meaning its version or recorded source revision differs from the
+   source's. If the user asks for grouping, derive it from `path`. Keep `catalog.json` to its
    compact fields: name, description, path, and version.
 3. When managed `latest` copies are behind, offer to update them through
    [update](#skillvault-install-update-explicit-installed-copy-refresh), asking once. No answer
@@ -124,7 +152,8 @@ and operation first, then re-resolve the explicit path. Never overwrite another 
 
 ### `skillName` or pattern given (install/update mode)
 
-1. Resolve the actual source checkout and read its current catalog; stop if no source is resolved.
+1. Resolve the source and read its current catalog. Without a checkout, the online installer replaces
+   the checkout's installer in the steps below.
 2. Resolve the selector using `Find-SkillCatalogEntry` in the bundled
    [file helper](../scripts/skill-files.ps1), rather than inventing a first-match rule:
    - A name without `*`: the one catalog skill with that name, ignoring case. Install it and its
@@ -180,7 +209,8 @@ and operation first, then re-resolve the explicit path. Never overwrite another 
    - `sourceCheckout` and `sourceRevision`, when the source is the root of a Git checkout: the
      checkout path and the committed Git tree of the skill folder. Refresh merges new commits into
      the installed copy from that base, so installed uncommitted work is kept, not overwritten.
-     For a pin, `sourcePath` and `sourceRevision` come from the skill's tag.
+     For a pin, `sourcePath` and `sourceRevision` come from the skill's tag. An online install
+     records only `sourceRevision`.
    - An original records the upstream instead: `sourceType: upstream`, the upstream `sourceRepo`
      and `sourcePath`, its `version` as `requestedVersion`, and the fetched Git tree as
      `sourceRevision`.
@@ -223,10 +253,12 @@ stays at its pin until it is installed again.
 
 ### `/skillvault-install update` (explicit installed-copy refresh)
 
-1. Resolve the actual source checkout and read its current catalog. Apply the version rules below;
+1. Resolve the source and read its current catalog. Apply the version rules below;
   do not refresh from a cache or another clone just because its metadata records the same origin.
   Use the local checkout as it is: `update` never fetches, pulls, or switches it; `refresh` is the
-  action that fetches.
+  action that fetches. Without a checkout, `update` installs the files that are on GitHub now, through
+  the [online installer](#without-a-checkout) with the approved names and `-Force`. It can also replace
+  the skills that a scheduled refresh keeps in use while it runs.
 2. Use the shared inventory to identify managed installed skills in global scope and the
   current project that exist in the catalog. Preserve pinned versions unless the user
   explicitly requests changing that pin. Preview replacements and install approved targets

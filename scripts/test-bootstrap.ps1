@@ -441,7 +441,7 @@ $legacySkillEntries = @(
     Write-Output 'PowerShell bootstrap checks passed: catalog-backed metadata, staged replacement, legacy migration, preservation, and batched preflight.'
 
     $readme = Get-Content -LiteralPath (Join-Path $repositoryRoot 'README.md') -Raw
-    $downloadCommand = [regex]::Match($readme, 'One-line download \(Windows PowerShell 5\.1\+\):\r?\n\r?\n```powershell\r?\n(?<command>[^\r\n]+)\r?\n```')
+    $downloadCommand = [regex]::Match($readme, 'One-line download \(PowerShell 7\):\r?\n\r?\n```powershell\r?\n(?<command>[^\r\n]+)\r?\n```')
     Assert-True $downloadCommand.Success 'README provides a single-line PowerShell download command'
     $launcherRevision = '1234567890123456789012345678901234567890'
     $launcherFixture = Join-Path $fixtureRoot 'launcher-fixture.ps1'
@@ -467,6 +467,28 @@ Write-Output "Launched revision: $Revision"
     Assert-True ($downloadPaths.Count -eq 1) 'the one-line command downloads only the setup script'
     Assert-True (-not (Test-Path -LiteralPath $downloadPaths[0])) 'the one-line command cleans up its downloaded script'
     Write-Output 'One-line download checks passed with a local launcher fixture; no network request or live installation was made.'
+
+    $onlineInstaller = Join-Path $repositoryRoot 'skills/core/skillvault-install/scripts/install-online.ps1'
+    [System.IO.File]::WriteAllText($launcherFixture, @"
+param([string]`$Revision, [switch]`$NonInteractive, [string[]]`$Select, [switch]`$Preview, [switch]`$ShowCatalog, [string]`$GlobalSkillsPath)
+if (`$Select -ccontains 'fail') { throw 'Injected setup failure.' }
+"`$Revision|`$NonInteractive|`$(`$Select -join ',')|`$Preview|`$ShowCatalog|`$GlobalSkillsPath"
+"@)
+    $downloadPaths.Clear()
+    function Invoke-RestMethod { param([string]$Uri, $Headers) [pscustomobject]@{ sha = $launcherRevision } }
+    function Invoke-WebRequest {
+        param([string]$Uri, [string]$OutFile, [switch]$UseBasicParsing)
+        Assert-True ($Uri -ceq "https://raw.githubusercontent.com/wzlwit/skillvault/$launcherRevision/scripts/setup.ps1") 'the online installer downloads setup from the resolved revision'
+        $downloadPaths.Add($OutFile)
+        Copy-Item -LiteralPath $launcherFixture -Destination $OutFile
+    }
+    try {
+        Assert-True ((& $onlineInstaller -Select 'grilling', 'rules' -Preview -GlobalSkillsPath 'fixture') -ceq "$launcherRevision|True|grilling,rules|True|False|fixture") 'the online installer passes its selection and the fixed revision to setup'
+        Assert-True ((& $onlineInstaller) -ceq "$launcherRevision|True||False|True|") 'without a selection the online installer asks only for the catalog'
+        Assert-True (Test-Throws { & $onlineInstaller -Select 'fail' }) 'a setup failure reaches the caller'
+    }
+    finally { Remove-Item -LiteralPath Function:\Invoke-RestMethod, Function:\Invoke-WebRequest }
+    Assert-True ($downloadPaths.Count -eq 3 -and @($downloadPaths | Where-Object { Test-Path -LiteralPath $_ }).Count -eq 0) 'the online installer removes its downloaded script after success and failure'
 
     $originalCloneFunction = (Get-Command Request-SetupClone).ScriptBlock
     $originalInteractiveFunction = (Get-Command Test-SetupInteractive).ScriptBlock
@@ -554,6 +576,60 @@ Write-Output "Launched revision: $Revision"
         foreach ($target in $setupTargets) {
             Assert-True (-not (Test-Path -LiteralPath $target)) 'online setup cleans temporary downloads after failures as well as success'
         }
+
+        $failedDownloadPath = $null
+        $selectionRoot = Join-Path $fixtureRoot 'online-selection'
+        $selectionProject = Join-Path $fixtureRoot 'online-selection-project'
+        New-Item -ItemType Directory -Path $selectionProject | Out-Null
+        $folderRevisions = @{ 'rules' = 'a' * 40; 'harness-decide' = 'b' * 40; 'architecture-decision-records' = 'c' * 40 }
+        $setupTree.tree += [pscustomobject]@{ path = 'scripts/install-skills.ps1'; mode = '100644'; type = 'blob' }
+        foreach ($name in $folderRevisions.Keys) {
+            $relativeRoot = [string]@($catalog | Where-Object { $_.name -ceq $name })[0].path
+            $setupTree.tree += [pscustomobject]@{ path = $relativeRoot; mode = '040000'; type = 'tree'; sha = $folderRevisions[$name] }
+            if ($name -cin $expectedBootstrapSkills) { continue }
+            foreach ($file in @(Get-SkillFiles -SkillPath (Get-SkillSourcePath -SkillName $name))) {
+                $setupTree.tree += [pscustomobject]@{ path = "$relativeRoot/$($file.RelativePath)"; mode = '100644'; type = 'blob' }
+            }
+        }
+        $selection = @{ Revision = $setupRevision; GlobalSkillsPath = $selectionRoot; ProjectPath = $selectionProject }
+
+        $downloadsBefore = $setupDownloads.Count
+        $listed = Invoke-SkillVaultSetup @selection -ShowCatalog | ConvertFrom-Json
+        Assert-True ($listed.Revision -ceq $setupRevision -and @($listed.Skills).Count -eq @($catalog).Count) 'the online catalog lists every skill at the resolved revision'
+        Assert-True (@($listed.Skills | Where-Object { $_.name -ceq 'rules' })[0].revision -ceq $folderRevisions['rules']) 'the online catalog gives the Git tree of each skill folder'
+        Assert-True ($setupDownloads.Count -eq $downloadsBefore + 1) 'the online catalog downloads only catalog.json'
+
+        $previewed = Invoke-SkillVaultSetup @selection -Select 'harness-decide' -Preview | ConvertFrom-Json
+        Assert-True ((@($previewed.Skills | ForEach-Object { $_.Name } | Sort-Object) -join ',') -ceq 'architecture-decision-records,harness-decide,rules') 'an online preview shows the selected skill and the companions it needs'
+        Assert-True (@($previewed.Skills | Where-Object { $_.SourcePath -cnotlike 'skills/*' -or $_.Installed }).Count -eq 0) 'an online preview shows repository paths, not the temporary download'
+        Assert-True (-not (Test-Path -LiteralPath $selectionRoot)) 'an online preview installs nothing'
+
+        Invoke-SkillVaultSetup @selection -Select 'rules' | Out-Null
+        $companionMarker = Join-Path $selectionRoot 'rules/marker.txt'
+        'local edit' | Set-Content -LiteralPath $companionMarker
+        $selectionOutput = @(Invoke-SkillVaultSetup @selection -Select 'harness-decide')
+        foreach ($name in $folderRevisions.Keys) {
+            $metadata = Get-Content -LiteralPath (Join-Path $selectionRoot "$name/.skillvault-install.json") -Raw | ConvertFrom-Json
+            Assert-True ($metadata.installedBy -ceq 'skillvault' -and $metadata.requestedVersion -ceq 'latest' -and $metadata.sourceRevision -ceq $folderRevisions[$name]) "an online install records the source of '$name'"
+            Assert-True ('sourceCheckout' -cnotin $metadata.PSObject.Properties.Name) "an online install of '$name' records no local checkout, so refresh follows GitHub"
+        }
+        Assert-True ((Test-Path -LiteralPath $companionMarker) -and 'Kept installed companions: rules' -cin $selectionOutput) 'a companion that is already installed is kept'
+
+        $selectionMarker = Join-Path $selectionRoot 'harness-decide/marker.txt'
+        'local edit' | Set-Content -LiteralPath $selectionMarker
+        Assert-True (Test-Throws { Invoke-SkillVaultSetup @selection -Select 'harness-decide' }) 'a selected skill that is already installed needs -Force'
+        Assert-True (Test-Path -LiteralPath $selectionMarker) 'a refused online replacement changes nothing'
+        Invoke-SkillVaultSetup @selection -Select 'harness-decide' -Force | Out-Null
+        Assert-True (-not (Test-Path -LiteralPath $selectionMarker) -and (Test-Path -LiteralPath $companionMarker)) '-Force replaces only the selected skill'
+
+        $emptyRoot = Join-Path $fixtureRoot 'online-selection-empty'
+        $selection.GlobalSkillsPath = $emptyRoot
+        Assert-True (Test-Throws { Invoke-SkillVaultSetup @selection -Select 'harness' }) 'a name without an exact match is refused online too'
+        Assert-True (Test-Throws { Invoke-SkillVaultSetup @selection -Select ' , ' }) 'an empty selection does not fall back to the bootstrap skills'
+        Assert-True (Test-Throws { Invoke-SkillVaultSetup @selection -Preview }) 'a preview without a selection does not install the bootstrap skills'
+        Assert-True (-not (Test-Path -LiteralPath $emptyRoot)) 'a refused online selection installs nothing'
+        Assert-True ($setupPrompts.Count -eq 1) 'an online selection never offers a clone'
+        Assert-True (@($setupTargets | Where-Object { Test-Path -LiteralPath $_ }).Count -eq 0) 'online selections remove their temporary downloads'
     }
     finally {
         Remove-Item -LiteralPath Function:\Invoke-RestMethod, Function:\Invoke-WebRequest

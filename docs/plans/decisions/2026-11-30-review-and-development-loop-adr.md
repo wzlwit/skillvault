@@ -16,21 +16,32 @@ costs.
 
 ### 1. Two-family review panel
 
-Every Changes pass in `/harness-review` and `/harness-dev` has two independent, read-only reviewers:
-the strongest allowed GPT model and the strongest allowed Claude Opus model. They read the same
-pinned snapshot at the same time, unless `maxParallelReviewers` is 1. A pass is clean only when both
-are clean. Two model families give more independent coverage than one model twice.
+The review panel has two independent, read-only reviewers: the newest allowed Claude Opus model and
+the newest allowed GPT model. Two model families give more independent coverage than one model twice.
+
+By default only the Claude Opus reviewer runs, in `/harness-review` and in `/harness-dev` (owner
+decision, 2026-12-27). This halves the reviewer sessions. GPT joins one review or one task for
+"both reviewers" or "both on full", and every run of a project that sets
+`runner.secondReviewer: true`. When both run, they read the same pinned snapshot at the same time,
+unless `maxParallelReviewers` is 1, and a pass is clean only when both are clean.
 
 ### 2. Reviewer models
 
-Each family takes runner-context `profiles`, then the bundled
-[review model list](../../../skills/planning/harness-runtime/scripts/review-models.json), strongest
-first. `allowedModels` narrows both. Listed models start at `max` effort. The CLI rejects an
-unavailable model or effort before model work, so the runtime tries the next one at no cost. A
-family with no usable model drops out, and the result says so. `runner.secondReviewer: false` keeps
-one reviewer. The runner's own model never replaces an allowed listed model. A session that runs
-the reviewers as sub-agents sets their model and effort, and never uses the Code Review agent type:
-that type switches the whole chat, and the switch back stops all running agents.
+Claude Opus reviews first, and GPT second. The newest version comes first in each family, and the
+Astra models lead the GPT family (owner decisions, 2026-10-08 and 2026-12-27). The default
+[review model list](../../../skills/planning/harness-runtime/scripts/review-models.json) is dynamic:
+the scheduled refresh applies this rule to GitHub's public table of the models that the Copilot CLI
+supports, and saves the result for the user. A failed update keeps the last list. Reason: a list that
+someone must edit gets old, and the CLI has no documented command that lists an account's models.
+
+A list that the user sets through a harness skill is fixed: runner-context `profiles`, the saved
+`profiles` of `/pr-review`, or `allowedModels`. Default models start at `max` effort. The CLI rejects
+an unavailable model or effort before model work, so the runtime tries the next one at no cost. A
+family with no usable model drops out, and the result says so; when it was the only reviewer, the
+other family takes its place. `runner.secondReviewer: false` keeps one reviewer everywhere. The
+runner's own model never replaces an allowed listed model. A session that runs the reviewers as
+sub-agents uses the newest models that its host offers, sets their effort, and never uses the Code
+Review agent type: that type switches the whole chat, and the switch back stops all running agents.
 
 ### 3. Changes pass scope
 
@@ -59,8 +70,8 @@ review.
 
 When on, it follows a Changes pass with no new findings. The Claude Opus reviewer runs it alone,
 which is enough for this expensive pass (owner decision, 2026-10-21). "both on full" or
-`runner.fullPanel: true` adds the GPT reviewer, which also runs it when no Claude Opus model is
-usable. It starts a new reviewer context and reads the whole selected repository, including
+`runner.fullPanel: true` adds the GPT reviewer to both passes. GPT also runs it when no Claude Opus
+model is usable. It starts a new reviewer context and reads the whole selected repository, including
 unchanged code. At `blocking`, it looks only for what the change breaks elsewhere; at `broad`, it
 audits the whole repository. When it cannot read enough, the result is blocked, not clean.
 
@@ -75,13 +86,14 @@ the result is `Partial`. Review stays read-only; the development workflow owns t
 ### 7. Skipped documentation and configuration rounds
 
 A local round that changes only documentation or configuration starts no Changes reviewer (owner
-decision, 2026-11-05). Two reviewers at `max` effort cost too much for such edits. Documentation is
+decision, 2026-11-05). Reviewers at `max` effort cost too much for such edits. Documentation is
 Markdown and other prose; configuration is JSON, YAML, TOML, INI-style, and Git settings files.
 Some files still get a review like code, because they change what runs: AI instruction files,
 dependency manifests and lock files, continuous integration and delivery (CI/CD) pipelines, and
 `.env` files. A round is what changed since the last review that read the code. It still gets a
-review when an earlier finding is in a file that it did not change. `/harness-review` returns
-`Skipped`; a development round runs only its tests. "review anyway" keeps the review.
+review when an earlier finding is in a file that it did not change, or when a request adds a second
+reviewer that has not read the code. `/harness-review` returns `Skipped`; a development round runs
+only its tests. "review anyway" keeps the review.
 [Skipped Rounds](../../../skills/planning/harness-runtime/references/runtime.md#skipped-rounds) has
 the file types and safeguards.
 
@@ -137,10 +149,10 @@ stays the source of truth.
 ### 14. `/pr-review` boundary
 
 `/harness-review` gives a PR URL to `/pr-review`, with the same level, security, and Full pass
-request. `/pr-review` uses one reviewer: the first allowed saved profile, or the strongest allowed
-listed model. It never skips documentation or configuration rounds, because in another person's PR
-configuration can matter as much as code. It needs no setup, and no AI credit cap applies unless a
-setting declares one.
+request. `/pr-review` uses one reviewer: the first allowed saved profile, or the first allowed model
+of the default list. It never skips documentation or configuration rounds, because in another
+person's PR configuration can matter as much as code. It needs no setup, and no AI credit cap
+applies unless a setting declares one.
 
 ## Alternatives Not Chosen
 
@@ -154,8 +166,10 @@ setting declares one.
 
 ## Consequences
 
-- A standalone review round makes at most 6 reviewer sessions across two local restarts, 9 with the
-  Full pass, and 12 with both reviewers in it.
+- A standalone review round makes at most 3 reviewer sessions across two local restarts by default, 6
+  with the second reviewer or the Full pass, 9 with the two together, and 12 with both reviewers in
+  both passes.
+- By default, no second model family checks a change. Ask for "both reviewers" when a change needs it.
 - Automatic fix rounds can use more time and credits than a stop for a decision.
 - By default, nothing reads unchanged code for what a change breaks elsewhere. Ask for "full pass"
   or `broad` when a change needs it.

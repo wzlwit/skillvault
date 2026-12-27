@@ -300,8 +300,10 @@ else, such as a draft or a rewritten description. It reads the PR back and ends 
 opens PRs through the VS Code create-pull-request tool when available, otherwise through `gh`, and
 never comments, requests reviewers, or merges.
 
-Setup requires a strongest-first approved model list, verified per-model effort/context choices,
-and explicit time/credit/count bounds. The helper requests the maximum supported permitted
+PR review needs no saved settings. By default, one reviewer uses the newest Claude Opus model, or the
+next model that the account can use; the scheduled refresh keeps the default models current. Saved
+settings can fix an approved model list with verified per-model effort/context choices, and can set
+time/credit/count bounds. The helper requests the maximum supported permitted
 combination, including long context when approved; it does not invent model access or exact
 token capacity. Unchanged completed snapshots skip; failed, stale, or incomplete ones remain
 pending. Reports are local, not PR comments, approvals, fixes, or merges.
@@ -339,7 +341,7 @@ For example, install `harness-dev` through
 | `/harness-setup [root\|clean\|policy] [<link, task, or question>]` | Project setup and status, sources and briefings, the Root, historical data, and runtime limits, failure responses, and retention |
 | `/harness-dev [upsert\|queue\|sprint\|test\|broad] [<task or request>]` | Task records and readiness, development, queues, the review loop, goal-based sprints, reusable tests, and broad reviews for one task |
 | `/harness-write [slots] [<what to write>]` | Feature doc sets, stakeholder trackers, meeting slots and invites, email drafts, and report and query authoring |
-| `/harness-review [broad\|list] [<scope>]` | Independent code review: GPT and Claude Opus review the changes, then Claude Opus reviews the whole repository |
+| `/harness-review [broad\|list] [<scope>]` | Independent code review: Claude Opus reviews the changes; on request, GPT reviews them too, and a Full pass reviews the whole repository |
 | `/harness-decide [closed\|all] [<question or ID>]` | Human decisions, explanations, and their register |
 | `/harness-monitor [accept\|auto] [<monitor, link, or folder>]` | Observations, incident proposals, and scheduled automatic follow-up |
 | `/harness-schedule [clean] [<target> <duration\|off\|on>]` | Cadence and schedule lifecycle, not historical-data cleanup |
@@ -427,7 +429,10 @@ Git snapshot and worktree checks use a temporary repository, never the user's wo
 with local `origin/develop`, the remote's default branch (`origin/HEAD`), or the configured upstream,
 so committed-ahead work is included with working changes, and a feature branch is reviewed whole,
 as its PR would be. Without any of these refs it reports
-working-changes-only coverage. The whole-repository Full pass is off by default: ask for it with
+working-changes-only coverage. One reviewer runs by default, here and in development: the newest
+Claude Opus model. Ask for "both reviewers", or set `runner.secondReviewer: true` for a project, to
+add the newest GPT model.
+The whole-repository Full pass is off by default: ask for it with
 "full pass", "both on full", or `broad`, or set `runner.fullPass: true` for a project. When it's on
 and a completed first pass finds nothing new compared with the last compatible report, it makes one
 fresh independent pass over the whole selected repository and
@@ -669,8 +674,9 @@ catalog and the manifest so they do not impersonate an upstream release. In each
 provenance: repository, path, license, and the merged commit. Install metadata points to
 SkillVault, not an incompatible upstream folder. `/skillvault-install refresh` merges
 upstream changes into these adaptations and updates managed global latest copies only when
-explicitly run or scheduled. Project copies are not refreshed by it; changing a default creates
-no refresh schedule and updates no upstream dependencies.
+explicitly run or scheduled. It refreshes no project copies, except the ones that this repository
+commits in `.github/skills/`; changing a default creates no refresh schedule and updates no
+upstream dependencies.
 
 ## Discover and Explain
 
@@ -706,7 +712,7 @@ by default, unless you ask for chat only; search and explanation stay read-only.
   shows its matches and asks once; no exact match installs nothing and suggests skills that mention
   the name. It does not author source skills. Alone, it shows the catalog with each skill's state
   here and offers to update managed copies that are behind; `/skillvault-install update` brings
-  managed copies up to the local checkout.
+  managed copies up to the local checkout or, without one, to the files on GitHub.
 - `/skillvault-install clean` finds skills that load twice or conflict (for example, global and
   project copies of one skill, or an adaptation next to its original) and shows overlaps. It changes
   nothing until you pick findings to fix.
@@ -719,8 +725,10 @@ Install uses its [read-only source resolver](skills/core/skillvault-install/scri
 a checkout named after "from", as in `/skillvault-install rules from <path>`, or the verified
 Windows checkout `C:\repos\skillvault`. It does not automatically
 select a source cache, temporary worktree, or another session's clone, even with the same origin.
-Without that intended checkout, ask for the actual source path; cloning or preparing another revision
-needs separate approval. Read the selected checkout's catalog and bundles afresh. Local `latest`
+Without a checkout, the [online installer](skills/core/skillvault-install/scripts/install-online.ps1)
+downloads the selected skills and what they need from one GitHub revision, installs them, and deletes
+the download, so a computer that only uses skills keeps no clone. Cloning or preparing another
+revision needs separate approval. Read the selected source's catalog and bundles afresh. Local `latest`
 means those current files, not a claim of remote-tip parity, and starts no implicit fetch/pull/checkout.
 Creating a harness follows this same rule when installing missing dependencies.
 
@@ -769,7 +777,16 @@ only with `-Force` (`--force` in Bash), after review. Without that flag, the old
 for review; unmanaged old-name folders are always preserved. Repository URLs and install
 ownership markers remain `skillvault`; only the installer skill and its source path were renamed.
 
-One-line download (Windows PowerShell 5.1+):
+On Windows, install what you need first:
+
+| Tool | Needed for | Install |
+| --- | --- | --- |
+| PowerShell 7 | The download below, the harness skills, and the scheduled refresh | `winget install --id Microsoft.PowerShell` |
+| Git | Refresh, original skills, and pinned versions | `winget install --id Git.Git` |
+| GitHub CLI | PR review; sign in with `gh auth login` | `winget install --id GitHub.cli` |
+| GitHub Copilot CLI | PR review and scheduled AI work; sign in with `copilot login` | `winget install --id GitHub.Copilot` |
+
+One-line download (PowerShell 7):
 
 ```powershell
 Invoke-Command -ScriptBlock { $ErrorActionPreference = 'Stop'; $revision = (Invoke-RestMethod -Uri 'https://api.github.com/repos/wzlwit/skillvault/commits/main' -Headers @{ 'User-Agent' = 'SkillVault-Setup' }).sha; $setupPath = Join-Path ([IO.Path]::GetTempPath()) ('skillvault-' + [guid]::NewGuid().ToString('N') + '.ps1'); try { Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/wzlwit/skillvault/$revision/scripts/setup.ps1" -OutFile $setupPath; & $setupPath -Revision $revision } finally { Remove-Item -LiteralPath $setupPath -Force -ErrorAction SilentlyContinue } }
@@ -778,20 +795,25 @@ Invoke-Command -ScriptBlock { $ErrorActionPreference = 'Stop'; $revision = (Invo
 The [online setup](scripts/setup.ps1) reads GitHub's file index and downloads only the selected
 complete skill bundles, installer, shared selection, catalog, and helper. All files use one
 resolved revision, not a full repository ZIP. Temporary files are removed after installation.
-No Git checkout is required for this bootstrap step. Run it only when you trust the published
-code on `main`; local changes are unavailable through this command until published. It does not
-bypass PowerShell execution policy or force replacement of existing installs.
+No Git checkout is required. Run it only when you trust the published code on `main`; local changes
+are unavailable through this command until published. It does not bypass PowerShell execution policy
+or force replacement of existing installs. Run it in PowerShell 7 (`pwsh`): the default execution
+policy of Windows PowerShell 5.1 blocks the setup script.
+
+Then add skills by name in your AI agent, still without a clone, such as `/skillvault-install grilling`.
+To keep them current, install the scheduler with `/skillvault-install harness-schedule` and run
+`/harness-schedule refresh 1d`.
 
 After successful installation, setup offers to clone the repository into a new folder, then
 optionally open that clone in VS Code. Each prompt cancels after **30 seconds without a keypress**;
 typing restarts the idle timer. Enter without an answer, Escape, or timeout skips the remaining
 optional steps without undoing installation. Only an explicit yes and a destination permit
-`git clone`; existing destinations are never replaced. Git is required only for the optional
-clone. Noninteractive hosts skip prompts; pass `-NonInteractive` to setup to suppress them
-explicitly. Local installers do not prompt. Subsequent source-based operations still require
-a verified Git checkout.
+`git clone`; existing destinations are never replaced. Noninteractive hosts skip prompts; pass
+`-NonInteractive` to setup to suppress them explicitly. Local installers do not prompt. Skip the
+clone unless you develop SkillVault: only authoring, `/skillvault-install clean`, and pinned versions
+need a verified Git checkout.
 
-Or clone the repository and run the installer yourself. Windows PowerShell:
+To develop SkillVault, clone the repository and run the installer yourself. PowerShell 7:
 
 ```powershell
 git clone https://github.com/wzlwit/skillvault.git
@@ -810,7 +832,7 @@ cd skillvault
 Or ask an AI coding agent (install `skillvault-author` explicitly before using the optional
 source-authoring command mentioned below):
 
-> Install the SkillVault bootstrap skills globally using https://github.com/wzlwit/skillvault/blob/main/scripts/install-global.ps1. Clone or update its repository first, then run the installer from the local checkout. Do not install every catalog skill; after bootstrap I will use `/skillvault-install <name or pattern*> [<scope>] [<version>]` to install or update specific skills, with omitted scope resolved from each skill's `install.defaultScope` and omitted version defaulting to `latest`. Use `/skillvault-discover <URL or skill name> [<location>]` to assess purpose and value before deciding to author it; without a location, it checks installed skills, local catalogs, the official SkillVault repository, then external sources. Use `/skillvault-author <name or URL>` to create or update local SkillVault source skills, not just install an existing one; if no local SkillVault checkout exists, it asks whether to clone one locally or create a remote pull request. Use `/rules <rule> [<location>]` to propose a new or changed rule, or `/rules remove <rule>`, and after confirmation update an authoritative AI-rules document; `/rules apply core` writes the core rules into the global instructions and `/rules apply extra` the extra rules into the project's, `/rules apply` alone follows both in the current chat, and `/rules` alone lists every rule. Use `/skillvault-install refresh` to refresh now, or `/harness-schedule refresh <duration>` to schedule latest refreshes: upstream changes are merged into adapted skills when push is permitted, then new commits reach the local checkout and installed copies. Use `/skillvault-install list` to list installed skills and `/skillvault-install uninstall <number, name, or pattern>` to uninstall by list number, range, exact name, or `*` pattern after confirmation. Use `/schedule-manage` to list Windows scheduled tasks, and its `enable`, `disable`, or `delete` to change tasks selected by number, range, list, or keyword after confirmation.
+> Install the SkillVault bootstrap skills globally with the one-line download for PowerShell 7 in https://github.com/wzlwit/skillvault/blob/main/README.md#global-install. Do not clone the repository. Do not install every catalog skill; after bootstrap I will use `/skillvault-install <name or pattern*> [<scope>] [<version>]` to install or update specific skills, with omitted scope resolved from each skill's `install.defaultScope` and omitted version defaulting to `latest`. Use `/skillvault-discover <URL or skill name> [<location>]` to assess purpose and value before deciding to author it; without a location, it checks installed skills, local catalogs, the official SkillVault repository, then external sources. Use `/skillvault-author <name or URL>` to create or update local SkillVault source skills, not just install an existing one; if no local SkillVault checkout exists, it asks whether to clone one locally or create a remote pull request. Use `/rules <rule> [<location>]` to propose a new or changed rule, or `/rules remove <rule>`, and after confirmation update an authoritative AI-rules document; `/rules apply core` writes the core rules into the global instructions and `/rules apply extra` the extra rules into the project's, `/rules apply` alone follows both in the current chat, and `/rules` alone lists every rule. Use `/skillvault-install refresh` to refresh now, or `/harness-schedule refresh <duration>` to schedule latest refreshes: upstream changes are merged into adapted skills when push is permitted, then new commits reach the installed copies, and the local checkout when there is one. Use `/skillvault-install list` to list installed skills and `/skillvault-install uninstall <number, name, or pattern>` to uninstall by list number, range, exact name, or `*` pattern after confirmation. Use `/schedule-manage` to list Windows scheduled tasks, and its `enable`, `disable`, or `delete` to change tasks selected by number, range, list, or keyword after confirmation.
 
 ## Local Scripts
 
@@ -849,8 +871,9 @@ schedules, and remotes are unchanged. Use `/skillvault-install uninstall` separa
    commits the merge in its own clone, and pushes it to this repository. It does this only when
    the current credentials may push; otherwise it skips this step. Conflicts are not committed.
 2. It brings new commits to the recorded local checkout, then to the installed copies. Changes
-   made in an installed copy, such as installed uncommitted work, are merged. Installed originals
-   follow their upstream repository.
+   made in an installed copy, such as installed uncommitted work, are merged. A copy installed
+   without a checkout follows GitHub and is replaced. Installed originals follow their upstream
+   repository.
 
 It never pushes your own commits, never commits in your checkout, and leaves conflicts for your
 decision. Unchanged copies keep their install timestamp, and failed or dirty caches cannot

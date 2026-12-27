@@ -52,6 +52,9 @@ refresh tick. Other installation actions never start a refresh.
      change to a file that the original also changed. It changes nothing and defers the skill
      (`AdaptationConflict`): undo SkillVault's change to that file, moving what it needs to the
      wrapper side, and the next refresh merges.
+   - A SkillVault repository can commit project copies of its own skills in `.github/skills/`. When
+     such a `latest` copy equals its source before the merge, the same commit updates the copy and
+     its recorded base. A copy that differs from its source stays as it is, and the run reports it.
    - Commit each merge as `refresh: merge <repository>@<commit> into <name>`, then push to the
      default branch. If GitHub moved meanwhile, rebase once and retry. A push that still fails
      drops the commits from refresh's clone and defers those skills (`PublishFailed`), so no
@@ -95,8 +98,8 @@ refresh tick. Other installation actions never start a refresh.
    `skills/<category>/<name>` only when that same repository's catalog uniquely confirms the
    identical skill name and destination. Do not guess another category, name, or repository.
 6. Require the source's matching `skill.json` and `SKILL.md`. Compare the installed version
-   and actual file contents (excluding install metadata and Git internals). If both match and
-   the recorded source path is current,
+   and actual file contents (excluding install metadata, Git internals, and line-ending differences
+   in text files). If both match and the recorded source path is current,
    report `Unchanged` without copying or changing `installedAt`. Same-version file changes
    still refresh, including unversioned skills. A confirmed source relocation updates metadata
    through the same staged replacement even when content is unchanged. Timestamps are not the
@@ -113,6 +116,8 @@ refresh tick. Other installation actions never start a refresh.
    update; a deferred target is not a successful refresh. Never stop workers or infer idle from
    missing legacy ownership data. Use an attended local-source installer for confirmed transitions.
    Refresh holds a runtime read claim itself, so self/dependency updates wait until it finishes.
+   A scheduled refresh keeps `harness-schedule`, `harness-runtime`, `pr-review`, `rules`, and
+   `skillvault-install` in use; when it defers one of them, `/skillvault-install update` installs it.
 
 ## Scheduled Contention Retries
 
@@ -167,8 +172,9 @@ when it finds one; do not enable both.
 - Pinned installs, such as `v1.0.0` or an original pinned to a tag or commit, are intentionally
    skipped. An adaptation pinned to a tag or commit is merged up to that pin by step 1.
 - `session` scope installs are not persisted, so they are not candidates for scheduled refresh.
-- The script refreshes global installs only. Project copies need an explicit local install or
-   update; they are not automatically included in the schedule.
+- The script refreshes global installs, and a SkillVault repository's own project copies when it
+   merges their source (step 1). Other project copies need an explicit local install or update;
+   they are not automatically included in the schedule.
 - The staged-copy helper is bundled beside the script in the same skill. This command does not
   install upstream runtime dependencies.
 - Only recorded Git sources are supported. Refresh never copies uncommitted work from a checkout;

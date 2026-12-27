@@ -57,7 +57,7 @@ Nothing needs configuring before the first review. Without saved settings, PR re
 
 | Setting | Default |
 | --- | --- |
-| `profiles` | The harness review model list (`harness-runtime/scripts/review-models.json`), strongest first |
+| `profiles` | The harness review model list, which the scheduled refresh keeps current: the newest Claude Opus model first, then GPT |
 | `githubHosts` | `github.com` |
 | `maxPullRequests`, `maxCycleMinutes`, `maxCycleCredits` | No limit; per-entry discovery limits still apply |
 | `allowScheduled` | `false`; set it to `true` before timer setup |
@@ -99,7 +99,7 @@ or authorization. Choose them with the owner before writing/applying a real defi
   profile allowed by `restrictions.allowedModels` runs at the highest effort and context in its
   declared sets intersected with current CLI help. A saved profile is never replaced: a
   provider/model failure blocks that review.
-- Default models follow the harness Review Panel rules, as one reviewer: `allowedModels` narrows
+- Default models follow the harness Review Panel rules, as one reviewer: `allowedModels` fixes
   the list, each model starts at `max` effort and `long_context`, and a model or effort the CLI
   rejects before any model work is skipped at no cost. The PR report shows the requested model and,
   when different, the model and effort that actually reviewed. If no listed model starts, the

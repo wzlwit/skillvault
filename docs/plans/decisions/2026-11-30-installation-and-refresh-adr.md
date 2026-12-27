@@ -7,9 +7,9 @@
 
 ## Context
 
-`skillvault-install` installs skills from a verified checkout and keeps them current. Manual and
-scheduled runs can use one checkout or runtime at the same time, and adapted skills must follow
-their originals. This architecture decision record (ADR) keeps the decisions; the
+`skillvault-install` installs skills from a verified checkout or a GitHub download and keeps them
+current. Manual and scheduled runs can use one checkout or runtime at the same time, and adapted
+skills must follow their originals. This architecture decision record (ADR) keeps the decisions; the
 [installation guide](../../../skills/core/skillvault-install/references/install.md) and the
 [refresh guide](../../../skills/core/skillvault-install/references/refresh.md) own the procedures.
 
@@ -27,11 +27,13 @@ original. Reason: a reusable skill selects its target when it runs, and two copi
 
 ### 2. Source and metadata
 
-Installation uses only an explicit checkout or the known `C:\repos\skillvault`, after verification,
-never a cache or another session's clone, and it never changes that checkout. `latest` copies the
-current files, including uncommitted work; a pin reads the skill's tag. The installer copies files,
-never links, and records the source and committed Git tree in `.skillvault-install.json`. `update`
-brings managed copies up to the checkout and keeps pins. Reason: the user approves the source.
+Installation uses an explicit checkout or the known `C:\repos\skillvault`, after verification, never a
+cache or another session's clone, and it never changes that checkout. Without a checkout, it downloads
+the selected skills from one GitHub revision to a temporary folder, installs them, and deletes the
+download (owner decision, 2026-12-27). `latest` copies the current files, including uncommitted work;
+a pin reads the skill's tag. The installer copies files, never links, and records the source and
+committed Git tree in `.skillvault-install.json`. `update` brings managed copies up to the source and
+keeps pins. Reason: the user approves the source, and a computer that only uses skills needs no clone.
 
 ### 3. Current copies only
 
@@ -73,14 +75,16 @@ installs nothing. Reason: equal package versions do not prove that bundles work 
 `/skillvault-install refresh` runs once; `/harness-schedule refresh <duration>` schedules it.
 
 1. It merges upstream changes into adapted skills in its own clone, then commits and pushes when
-   the credentials permit (owner decision, 2026-09-30). It never force-pushes, pushes the owner's
-   commits, or commits in the owner's checkout.
+   the credentials permit (owner decision, 2026-09-30). The same commit updates the repository's own
+   copy in `.github/skills/` when that copy equaled its source before the merge (owner decision,
+   2026-12-27). It never force-pushes, pushes the owner's commits, or commits in the owner's
+   checkout.
 2. It updates the recorded checkout when Git can do so cleanly. Then it updates managed global
    `latest` copies and merges changes made in them from the recorded base.
 
-A conflict or a failed push defers that item and changes nothing. Refresh skips pinned and project
-copies, isolates failures per skill, and opens no sign-in prompt. It cannot replace its own helpers
-while they run. Reason: adaptations stay current, and no work is lost.
+A conflict or a failed push defers that item and changes nothing. Refresh skips pinned copies and
+other project copies, isolates failures per skill, and opens no sign-in prompt. It cannot replace
+its own helpers while they run. Reason: adaptations stay current, and no work is lost.
 
 ### 8. Contention retries
 
@@ -101,9 +105,10 @@ SkillVault installed, and never a skill only because it overlaps. Reason: the us
 
 `scripts/install-global.ps1` and `scripts/install-global.sh` globally install the one list in
 `scripts/bootstrap-skills.json`, with `schedule-manage` on every platform. They replace a changed
-or pinned copy only with `-Force` (`--force` in Bash). The Bash installer runs the PowerShell one
-when `pwsh` exists; without it, Bash changes nothing while a runtime bundle is installed. Reason:
-one list costs less than a rule per platform, and Bash cannot check ownership.
+or pinned copy only with `-Force` (`--force` in Bash). `scripts/setup.ps1` installs the same list from
+a temporary GitHub download, and installs named skills for decision 2. The Bash installer runs the
+PowerShell one when `pwsh` exists; without it, Bash changes nothing while a runtime bundle is
+installed. Reason: one list costs less than a rule per platform, and Bash cannot check ownership.
 
 ### 11. Copies after source development
 

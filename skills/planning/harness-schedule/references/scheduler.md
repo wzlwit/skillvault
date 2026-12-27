@@ -85,7 +85,9 @@ Max settings. PR review retains its own approved profiles. Changing the baseline
 
 The project adapter reuses [project preflight](project.md) for model/tool limits, approved test
 environments, runner availability, and durable pauses. PR reuses its installed readiness checks;
-refresh uses its existing `-RunOnce` path. Definitions select only those adapters, not an arbitrary
+refresh uses its existing `-RunOnce` path. Before a regular refresh, the worker also updates the
+default review models, as Review Panel in the runtime guide describes; a retry does not. The receipt
+records the update as `reviewModels`. Definitions select only those adapters, not an arbitrary
 command runner. Each tick reuses the saved target and context; it never asks questions or invents
 work, eligibility, permissions, thresholds, or missing credentials.
 

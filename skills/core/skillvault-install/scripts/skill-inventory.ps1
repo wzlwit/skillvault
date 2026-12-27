@@ -263,7 +263,7 @@ function Get-SkillCleanCatalog {
     if ($source.Status -ne 'Resolved') { throw 'A verified SkillVault source is required for clean.' }
     $descriptions = @{}
     $renamed = @{}
-    foreach ($entry in @(Get-Content -LiteralPath $source.CatalogPath -Raw | ConvertFrom-Json)) {
+    foreach ($entry in @(Get-Content -LiteralPath $source.CatalogPath -Raw | ConvertFrom-Json | ForEach-Object { $_ })) {
         $descriptions[$entry.name] = [string]$entry.description
         $manifest = Get-Content -LiteralPath (Join-Path $source.RepoRoot "$($entry.path)/skill.json") -Raw | ConvertFrom-Json
         $original = if ($manifest.upstream.path) { Split-Path -Leaf ([string]$manifest.upstream.path) } else { '' }

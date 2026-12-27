@@ -87,9 +87,10 @@ A request to create a harness also permits the installation of its missing decla
 [`grilling`](../../skills/planning/grilling/SKILL.md). Use `/skillvault-install <name>` with each
 exact name, never a pattern or the whole catalog. Reuse usable project or global copies.
 
-- Use the verified source checkout of the
-  [installer](../../skills/core/skillvault-install/references/install.md), `C:\repos\skillvault`, or
-  a checkout that the user names. The request permits no clone, pull, or branch change.
+- Use the verified source of the
+  [installer](../../skills/core/skillvault-install/references/install.md): `C:\repos\skillvault`, a
+  checkout that the user names, or, without a checkout, its GitHub download. The request permits no
+  clone, pull, or branch change.
 - The scope comes from an explicit override, then the skill's `install.defaultScope`, then
   `project`. All four skills default to global scope, and their output belongs to the project.
 - Do not upgrade, overwrite, move, or delete existing copies. Replacements follow the review rules
@@ -193,7 +194,8 @@ workflow:
   report. It does not mean committed, merged, pushed, or deployed.
 - The Changes pass uses the
   [review panel](../../skills/planning/harness-runtime/references/runtime.md#review-panel): the
-  strongest allowed GPT and Claude Opus models, in parallel by default. The whole-repository
+  newest allowed Claude Opus and GPT models. By default Claude Opus runs alone. Both run when the
+  request, `runner.secondReviewer: true`, or `runner.fullPanel: true` asks for it. The whole-repository
   [Full pass](../../skills/planning/harness-runtime/references/runtime.md#full-pass) is off unless a
   request, the `broad` level, or `runner.fullPass: true` turns it on. When it is on, the Claude Opus
   reviewer runs it alone, unless the request or `runner.fullPanel: true` asks for both reviewers.

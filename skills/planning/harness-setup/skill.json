@@ -1,7 +1,7 @@
 {
   "name": "harness-setup",
   "title": "Harness Setup",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "requiredInterfaces": {
     "harness-runtime": {
       "development-tests": 1

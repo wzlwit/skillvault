@@ -1,7 +1,7 @@
 {
   "name": "harness-runtime",
   "title": "Harness Runtime",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "ownershipProtocol": 1,
   "runtimeInterfaces": {
     "harness-runtime": 4,
@@ -9,6 +9,7 @@
     "development-tests": 1,
     "review-levels": 2,
     "review-scope": 2,
+    "review-panel": 1,
     "full-pass": 2
   },
   "requiredInterfaces": {

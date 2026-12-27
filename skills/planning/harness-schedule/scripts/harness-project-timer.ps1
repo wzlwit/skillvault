@@ -196,7 +196,8 @@ switch ($Action) {
         $scheduledAction = New-ScheduledTaskAction -Execute $powerShell -Argument $arguments
         $interval = [timespan]::FromDays($IntervalDay)
         $trigger = New-ScheduledTaskTrigger -Once -At ((Get-Date).Add($interval)) -RepetitionInterval $interval
-        $panel = Get-HarnessReviewPanel $config
+        # A task or a later setting can add the second reviewer, so the time limit has room for both.
+        $panel = Get-HarnessReviewPanel $config -Both
         $reviewSessionsPerPass = if ($panel.parallel) { 1 } else { [Math]::Max(1, @($panel.reviewers).Count) }
         $minutes = if ($MonitorName) { Get-HarnessExecutionLimit $config maxProcessMinutes $monitorDefinition.maxMinutes } elseif ($TestFlow) { Get-HarnessExecutionLimit $config maxProcessMinutes $testPlan.maxMinutes } elseif ($null -eq $config.runner.maxMinutes) { $null } elseif ($Topic -eq 'review') { $config.runner.maxMinutes * 2 * $reviewSessionsPerPass } elseif ($null -ne $config.runner.maxTasksPerCycle) { $config.runner.maxMinutes * (2 + 2 * $reviewSessionsPerPass) * $config.runner.maxTasksPerCycle } else { $null }
         $timeLimit = if ($null -eq $minutes) { [timespan]::Zero } else { [timespan]::FromMinutes($minutes + 2) }

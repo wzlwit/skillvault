@@ -1,31 +1,34 @@
 {
-  "source": "Owner's VS Code model picker, 2026-10-02. IDs checked with Copilot CLI 1.0.91; claude-opus-5.5 and gpt-6-astra were confirmed by the CLI but fell outside the screenshot.",
-  "order": "Strongest first in each family; reviews start at the first allowed model, at max effort. The owner ranks gpt-6-astra as the strongest GPT (2026-10-08); the rest is newest version first, then the Sol tier, and is a best guess. Reorder to change the preference.",
-  "excluded": "Picker models shown with a warning (claude-opus-4.7, gpt-5.5, gpt-5.4, gpt-5.4-mini, gpt-5-mini) and the internal-only speed variant gpt-5.6-sol-fast.",
+  "source": "https://raw.githubusercontent.com/github/docs/main/data/tables/copilot/model-supported-clients.yml",
+  "updated": "2026-12-27",
+  "rule": "Families in review order: the first one reviews when only one reviewer runs. Newest version first in each family. In a family with tiers, the first tier leads, and models of other tiers are left out. The scheduled refresh applies this rule to the source table; change the order or the tiers here to change the preference.",
   "families": [
-    {
-      "id": "gpt",
-      "label": "GPT",
-      "pattern": "gpt-*",
-      "models": [
-        "gpt-6-astra",
-        "gpt-6.1-sol",
-        "gpt-6-sol",
-        "gpt-6-luna",
-        "gpt-5.6-sol",
-        "gpt-5.6-terra",
-        "gpt-5.6-luna",
-        "gpt-5.3-codex"
-      ]
-    },
     {
       "id": "claude-opus",
       "label": "Claude Opus",
       "pattern": "claude-opus-*",
       "models": [
+        "claude-opus-5.6",
         "claude-opus-5.5",
-        "claude-opus-5",
         "claude-opus-4.8"
+      ]
+    },
+    {
+      "id": "gpt",
+      "label": "GPT",
+      "pattern": "gpt-*",
+      "tiers": ["astra", "sol", "terra", "luna", "codex"],
+      "models": [
+        "gpt-6.3-astra",
+        "gpt-6.2-astra",
+        "gpt-6-astra",
+        "gpt-6.2-sol",
+        "gpt-6.1-terra",
+        "gpt-6-sol",
+        "gpt-6-luna",
+        "gpt-5.6-sol",
+        "gpt-5.6-luna",
+        "gpt-5.3-codex"
       ]
     }
   ]

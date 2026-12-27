@@ -44,6 +44,10 @@ if ($Action -eq 'Execute') {
                 Write-HarnessJson $retryInput ([pscustomobject]@{ schemaVersion = 1; globalSkillsRoot = $job.refreshRetry.globalSkillsRoot; targets = @($job.refreshRetry.targets); unresolved = @($job.refreshRetry.unresolved) })
                 $arguments += @('-RetryPlanPath', $retryInput)
             }
+            elseif (Get-Command Update-HarnessReviewModels -ErrorAction SilentlyContinue) {
+                # The model list is only data for later reviews, so its update never changes the refresh result.
+                $result | Add-Member -NotePropertyName reviewModels -NotePropertyValue (Update-HarnessReviewModels (Join-Path (Split-Path -Parent $paths.Root) 'review-models.json'))
+            }
         }
         $process = Invoke-HarnessProcess -Executable $job.executable -Arguments $arguments -Directory $job.directory -InheritPermissions
         $result.exitCode = $process.ExitCode

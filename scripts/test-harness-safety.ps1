@@ -95,8 +95,10 @@ try {
     Write-HarnessJson $contextFile $profileContext
     $contextView = & $dispatcher -ProjectPath $fixtureRoot -Action Context -RunnerContextPath $contextFile | ConvertFrom-Json
     if ($contextView.effectiveRunner.model -cne 'strongest-fixture' -or $contextView.effectiveRunner.reasoningEffort -cne 'max') { throw 'The public context handoff lost maximum available model settings.' }
+    if ((@($contextView.reviewPanel.reviewers).family -join ',') -cne 'claude-opus') { throw 'Inspection did not show Claude Opus as the one default reviewer.' }
     $inheritedView = & $dispatcher -ProjectPath $fixtureRoot -Action Restrict -RunnerContext ([pscustomobject]@{ runner = $parentRunner }) | ConvertFrom-Json
     if ($inheritedView.effectiveRunner.model -cne 'parent-fixture' -or $inheritedView.effectiveRunner.maxCredits -ne 8) { throw 'Policy inspection did not show effective inherited allowances.' }
+    if (@($inheritedView.reviewPanel.reviewers).Count -ne 2) { throw 'Policy inspection did not show the second reviewer that the parent context turns on.' }
     $inheritedIdle = & $dispatcher -ProjectPath $fixtureRoot -Action Dev -RunnerContext ([pscustomobject]@{ runner = $parentRunner }) | ConvertFrom-Json
     $nativeIdle = & $dispatcher -ProjectPath $fixtureRoot -Action Dev | ConvertFrom-Json
     if ($inheritedIdle.status -cne 'Idle' -or $nativeIdle.status -cne 'Idle' -or $null -ne (Read-HarnessConfig $paths).runner.model) { throw 'Missing optional settings blocked the public runner or persisted inherited defaults.' }

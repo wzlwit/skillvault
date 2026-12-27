@@ -3,7 +3,7 @@ name: harness-setup
 description: "[root|clean|policy] Alone: set up or status. Text: add a source, or ask. Set up and steer a harness project: create it or convert an old layout, show status, select or move its root, register sources and coding repositories, brief a task, delete old run history, and set limits, failure handling, retention, and pause, stop, and resume. Shorthand: /hn-setup. Briefings overlap with handoff; harness-schedule schedules maintenance."
 metadata:
   author: wzlwit
-  version: "1.0.0"
+  version: "1.1.0"
 argument-hint: "[root|clean|policy] [<link, task, or question>]"
 ---
 

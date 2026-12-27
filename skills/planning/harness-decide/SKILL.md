@@ -3,7 +3,7 @@ name: harness-decide
 description: "[closed|all] Alone: open decisions. Text: explain it, then decide. Keep the harness decision register: list open decisions apart from optional setup, explain a decision or question with its options, and save the choice, or leave a new question open. Shorthand: /hn-decide. Overlaps with architecture-decision-records on history; owns the compact bulletin and register."
 metadata:
   author: wzlwit
-  version: "1.0.0"
+  version: "1.0.1"
 argument-hint: "[closed|all] [<question or ID>]"
 ---
 

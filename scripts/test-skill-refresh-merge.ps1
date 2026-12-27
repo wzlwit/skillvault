@@ -82,7 +82,9 @@ function Push-OtherChange {
 }
 
 function Invoke-Refresh {
-    $json = & $refreshScript -RunOnce -ResultJson -GlobalSkillsPath $globalRoot -CachePath $cacheRoot
+    param([string]$Shell)
+    $json = if ($Shell) { & $Shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $refreshScript -RunOnce -ResultJson -GlobalSkillsPath $globalRoot -CachePath $cacheRoot }
+        else { & $refreshScript -RunOnce -ResultJson -GlobalSkillsPath $globalRoot -CachePath $cacheRoot }
     return ($json | Out-String | ConvertFrom-Json)
 }
 
@@ -209,6 +211,10 @@ try {
     Copy-Item -LiteralPath (Join-Path $upstreamWork 'LICENSE') -Destination (Join-Path $vaultWork 'skills/core/adapt/UPSTREAM-LICENSE')
     Invoke-FixtureGit init -q $vaultWork | Out-Null
     Save-FixtureCommit $vaultWork 'initial'
+    # Like SkillVault, the repository commits a project copy of a skill that it adapts.
+    & $installScript -Name adapt -Scope project -RepoRoot $vaultWork -ProjectPath $vaultWork -GlobalSkillsPath $globalRoot -SourceRepo $vaultUrl | Out-Null
+    Invoke-FixtureGit -C $vaultWork add --all | Out-Null
+    Invoke-FixtureGit -C $vaultWork commit -q --amend --no-edit | Out-Null
     Invoke-FixtureGit clone -q --bare $vaultWork $vaultBare | Out-Null
     Invoke-FixtureGit clone -q $vaultUrl $checkout | Out-Null
     Invoke-FixtureGit clone -q $vaultUrl $otherClone | Out-Null
@@ -265,6 +271,10 @@ try {
     $adaptText = Read-FixtureText (Join-Path $globalRoot 'adapt/SKILL.md')
     Assert-True ($adaptText -like '*Our note.*' -and $adaptText -like '*last line v2*' -and $adaptText -like '*description: Our adaptation*') 'the installed adaptation keeps our changes and gets the upstream change'
     Assert-True ((Read-FixtureText (Join-Path $checkout 'skills/core/adapt/skill.json')) -like "*$upstreamV2*") 'the adaptation records the merged upstream commit'
+    $projectCopy = Join-Path $checkout '.github/skills/adapt'
+    $copyRecord = Get-Content -LiteralPath (Join-Path $projectCopy '.skillvault-install.json') -Raw | ConvertFrom-Json
+    Assert-True ((Test-SkillContentEqual -Source (Join-Path $checkout 'skills/core/adapt') -Target $projectCopy) -and
+        $copyRecord.sourceRevision -ceq (Get-Head $checkout 'HEAD:skills/core/adapt')) "the merge also updates the repository's own project copy: $($copyRecord | ConvertTo-Json -Compress)"
 
     $commitCount = @(Invoke-FixtureGit "--git-dir=$vaultBare" rev-list main).Count
     Publish-Upstream 'up v2'
@@ -282,11 +292,14 @@ try {
     Push-OtherChange { Edit-OtherFile 'skills/core/adapt/skill.json' '"version": "latest"' '"version": "v1"' } 'pin adapt'
     $result = Invoke-Refresh
     Assert-True ($result.status -ceq 'Succeeded' -and (Read-FixtureText (Join-Path $globalRoot 'adapt/SKILL.md')) -like '*last line v1*') "an adaptation follows its pinned upstream version: $($result | ConvertTo-Json -Depth 5 -Compress)"
+    Assert-True (@($result.messages -like 'Skipped project copy .github/skills/adapt:*').Count -eq 1 -and
+        (Read-FixtureText (Join-Path $projectCopy 'SKILL.md')) -like '*last line v2*') 'a project copy that differs from its source is reported and stays as it is'
     Push-OtherChange { Edit-OtherFile 'skills/core/adapt/skill.json' '"version": "v1"' '"version": "latest"' } 'unpin adapt'
 
     # Upstream edits merge automatically, even to its own frontmatter; only an upstream file the adaptation also edited can conflict.
     Publish-Upstream 'ad description' { Set-UpstreamAdapt -Last 'last line v2' -Description 'Upstream renamed' }
-    $result = Invoke-Refresh
+    # This refresh runs in Windows PowerShell when it exists, because that version reads JSON arrays differently.
+    $result = Invoke-Refresh -Shell (Get-Command powershell.exe -ErrorAction SilentlyContinue).Source
     $adaptText = Read-FixtureText (Join-Path $globalRoot 'adapt/SKILL.md')
     Assert-True ($result.status -ceq 'Succeeded' -and $adaptText -like '*description: Our adaptation*' -and $adaptText -like '*last line v2*' -and
         $adaptText -notlike '*Upstream renamed*') "an upstream edit merges automatically: $($result | ConvertTo-Json -Depth 5 -Compress)"

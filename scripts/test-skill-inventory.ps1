@@ -116,11 +116,18 @@ try {
     $null = Add-CleanCopy $checkOther 'twin' 'global' $null -Other
     $snapshot = { @(Get-ChildItem -LiteralPath $cleanRoot -Recurse -Force | ForEach-Object { if ($_.PSIsContainer) { $_.FullName } else { "$($_.FullName)|$((Get-FileHash -LiteralPath $_.FullName).Hash)" } }) }
     $before = & $snapshot
-    $scan = & $scriptPath -Check -Scope global -GlobalSkillsPath $checkGlobal -OtherSkillRoots @($checkOther) -RepoPath (Split-Path -Parent $PSScriptRoot) | ConvertFrom-Json
+    $scans = @(& $scriptPath -Check -Scope global -GlobalSkillsPath $checkGlobal -OtherSkillRoots @($checkOther) -RepoPath (Split-Path -Parent $PSScriptRoot) | ConvertFrom-Json)
+    # The scan also runs in Windows PowerShell when it exists, because that version reads JSON arrays differently.
+    $windowsPowerShell = (Get-Command powershell.exe -ErrorAction SilentlyContinue).Source
+    if ($windowsPowerShell) {
+        $scans += & $windowsPowerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $scriptPath -Check -Scope global -GlobalSkillsPath $checkGlobal -OtherSkillRoots $checkOther -RepoPath (Split-Path -Parent $PSScriptRoot) | Out-String | ConvertFrom-Json
+    }
     $after = & $snapshot
     if (Compare-Object $before $after) { throw 'Clean scan changed files.' }
-    $twin = @($scan.findings | Where-Object { $_.kind -eq 'Duplicate' -and $_.name -eq 'twin' })
-    if ($twin.Count -ne 1 -or (@($twin[0].copies.action) -join ',') -cne 'keep,report' -or @($scan.places).Count -ne 2) { throw 'Clean scan did not report the global and other-folder copies of one skill.' }
+    foreach ($scan in $scans) {
+        $twin = @($scan.findings | Where-Object { $_.kind -eq 'Duplicate' -and $_.name -eq 'twin' })
+        if ($twin.Count -ne 1 -or (@($twin[0].copies.action) -join ',') -cne 'keep,report' -or @($scan.places).Count -ne 2) { throw 'Clean scan did not report the global and other-folder copies of one skill.' }
+    }
     Write-Output 'Clean checks passed: load sets, adaptation and original pairs, pinned copies, former names, catalog gaps, unloadable skills, catalog overlaps, and read-only scan.'
 }
 finally {

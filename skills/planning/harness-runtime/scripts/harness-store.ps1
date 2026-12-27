@@ -277,7 +277,7 @@ function Initialize-Harness {
 
 function Write-HarnessCsv {
     param([string]$Path, [object[]]$Rows, [string[]]$Columns, [switch]$ValidateProjection)
-    $lines = @($Rows | Select-Object -Property $Columns | ConvertTo-Csv -NoTypeInformation)
+    $lines = @($Rows | Select-Object -Property $Columns | ConvertTo-Csv)
     if ($lines.Count -eq 0) { $lines = @(($Columns | ForEach-Object { '"' + $_ + '"' }) -join ',') }
     $content = ($lines -join [Environment]::NewLine) + [Environment]::NewLine
     if ($ValidateProjection) {

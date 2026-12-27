@@ -211,9 +211,11 @@ function Get-PrReviewSettings {
 }
 
 function Get-PrReviewDefaultProfiles {
+    param([string[]]$AllowedModels)
     if (-not (Get-Command Get-HarnessReviewModelList -ErrorAction SilentlyContinue)) { throw 'The installed harness has no review model list. Update harness and pr-review together, or save explicit profiles with /pr-review configure.' }
     @(foreach ($family in (Get-HarnessReviewModelList).families) {
-        foreach ($model in @($family.models)) { [pscustomobject]@{ model = [string]$model; efforts = @('max', 'xhigh', 'high', 'medium', 'low', 'minimal', 'none'); contexts = @('long_context', 'default') } }
+        # Allowed models are a fixed list, so they count even when the default list does not have them.
+        foreach ($model in @(@($family.models) + @($AllowedModels | Where-Object { $_ -like $family.pattern }) | Select-Object -Unique)) { [pscustomobject]@{ model = [string]$model; efforts = @('max', 'xhigh', 'high', 'medium', 'low', 'minimal', 'none'); contexts = @('long_context', 'default') } }
     })
 }
 
@@ -241,7 +243,7 @@ function Select-PrReviewProfile {
     param($Config, $Capabilities)
     $settings = Get-PrReviewSettings $Config.prReview
     $restrictions = ConvertTo-HarnessRestrictions $Config.restrictions
-    $profiles = if ($settings.defaultProfiles) { @(Get-PrReviewDefaultProfiles) } else { @($settings.profiles) }
+    $profiles = if ($settings.defaultProfiles) { @(Get-PrReviewDefaultProfiles $restrictions.allowedModels) } else { @($settings.profiles) }
     $allowed = @($profiles | Where-Object { $null -eq $restrictions.allowedModels -or $_.model -cin $restrictions.allowedModels })
     if ($allowed.Count -eq 0) { throw 'No approved ranked model is allowed by the current restrictions.' }
     $choices = @(foreach ($profile in $allowed) {

@@ -130,7 +130,8 @@ Review uses inherited or verified/native model settings and read-only tool acces
 write permissions. E2E/dev resolves missing allowances before checking scheduled validation.
 Known caps bound execution; absent caps add no arbitrary timer limit. Independent review timers
 size their OS time limit for two passes; one-after-the-other review panels (`maxParallelReviewers: 1`)
-multiply it by the reviewers per pass, and development timers size their review phases the same way.
+multiply it by the reviewers in the panel, so it still fits when a task or a later setting adds the
+second reviewer, and development timers size their review phases the same way.
 Local snapshot restarts remain subject to that existing limit; setup does
 not enlarge it implicitly. Their default does not request the optional security sub-skill.
 

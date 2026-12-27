@@ -429,6 +429,19 @@ try {
     if ((Get-HarnessTask (Read-HarnessState $commandPaths) $queuedFollowUp.taskId).fullPanel -ne $true) { throw 'A development request for both reviewers in the Full pass was not saved on its task.' }
     $null = & $dispatcher -ProjectPath $commandProject -Action Dev -Id $queuedFollowUp.taskId -Mode next
     if ((Get-HarnessTask (Read-HarnessState $commandPaths) $queuedFollowUp.taskId).PSObject.Properties.Match('fullPanel').Count) { throw 'A later development request without both reviewers kept the earlier request.' }
+    $env:SKILLVAULT_REVIEW_MODELS = $bundledReviewModels
+    try {
+        foreach ($case in @(@{ request = @{}; reviewers = 1; full = 1 }, @{ request = @{ FullPanel = $true }; reviewers = 2; full = 2 }, @{ request = @{ SecondReviewer = $true }; reviewers = 2; full = 1 })) {
+            $request = $case.request
+            $null = & $dispatcher -ProjectPath $commandProject -Action Dev -Id $queuedFollowUp.taskId @request -Mode next
+            $taskPanel = (& $dispatcher -ProjectPath $commandProject -Action Context -Id $queuedFollowUp.taskId | ConvertFrom-Json).reviewPanel
+            if (@($taskPanel.reviewers).Count -ne $case.reviewers -or @($taskPanel.fullPass).Count -ne $case.full) { throw "Context did not show the reviewers of a task that asked for '$($request.Keys)': $(@($taskPanel.reviewers.model) -join ', ') / $(@($taskPanel.fullPass) -join ', ')" }
+        }
+    }
+    finally { $env:SKILLVAULT_REVIEW_MODELS = $reviewModelsFixture }
+    if ((Get-HarnessTask (Read-HarnessState $commandPaths) $queuedFollowUp.taskId).secondReviewer -ne $true) { throw 'A development request for both reviewers was not saved on its task.' }
+    $null = & $dispatcher -ProjectPath $commandProject -Action Dev -Id $queuedFollowUp.taskId -Mode next
+    if ((Get-HarnessTask (Read-HarnessState $commandPaths) $queuedFollowUp.taskId).PSObject.Properties.Match('secondReviewer').Count) { throw 'A later development request kept the second reviewer of the earlier one.' }
     $null = & $dispatcher -ProjectPath $commandProject -Action Dev -Id $queuedFollowUp.taskId -ReviewAnyway -Mode next
     if ((Get-HarnessTask (Read-HarnessState $commandPaths) $queuedFollowUp.taskId).reviewAnyway -ne $true) { throw 'A development request to review anyway was not saved on its task.' }
     $null = & $dispatcher -ProjectPath $commandProject -Action Dev -Id $queuedFollowUp.taskId -Mode next
@@ -963,6 +976,7 @@ try {
         # A round that changed only documentation or configuration since the last review starts no Changes reviewer.
         $skipFiles = [ordered]@{ 'README.md' = 'one' }
         function Get-HarnessSnapshot { param($Paths, $Config, $Workspace, $BaseRef) [ordered]@{ head = 'skip-head'; base = 'skip-base'; diff = (@(foreach ($path in @($skipFiles.Keys)) { "diff --git a/$path b/$path`n--- a/$path`n+++ b/$path`n@@ -1 +1 @@`n-old`n+$($skipFiles[$path])" }) -join "`n"); untracked = @() } | ConvertTo-Json -Compress }
+        $skipSnapshot = ${function:Get-HarnessSnapshot}
         $ranSince = { param([int]$From) $script:phases[$From..($script:phases.Count - 1)] -join ',' }
         $runsBefore = @((Read-HarnessState $paths).runs).Count
         $phasesBefore = $script:phases.Count
@@ -1046,6 +1060,13 @@ try {
     Assert-HarnessFailure { & $dispatcher -ProjectPath $fixtureRoot -Action Status -ReviewLevel broad } 'ReviewLevel applies only'
     Assert-HarnessFailure { & $dispatcher -ProjectPath $fixtureRoot -Action Status -FullPanel } 'FullPanel applies only'
     Assert-HarnessFailure { & $dispatcher -ProjectPath $fixtureRoot -Action Dev -FullPanel } 'needs the task it applies to'
+    Assert-HarnessFailure { & $dispatcher -ProjectPath $fixtureRoot -Action Status -SecondReviewer } 'SecondReviewer applies only'
+    Assert-HarnessFailure { & $dispatcher -ProjectPath $fixtureRoot -Action Dev -SecondReviewer } 'needs the task it applies to'
+    # A review switch that the dispatcher accepts but does not pass on would be ignored without an error.
+    $reviewCall = [System.Management.Automation.Language.Parser]::ParseFile($dispatcher, [ref]$null, [ref]$null).Find({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -ceq 'Invoke-HarnessReview' }, $true).Extent.Text
+    $reviewSwitches = @((Get-Command Invoke-HarnessReview).Parameters.Values | Where-Object { $_.SwitchParameter -and (Get-Command $dispatcher).Parameters.ContainsKey($_.Name) } | ForEach-Object Name)
+    if ('SecondReviewer' -cnotin $reviewSwitches) { throw 'The dispatcher does not offer the second reviewer for one review.' }
+    foreach ($name in $reviewSwitches) { if ($reviewCall -cnotmatch "-${name}:\`$$name\b") { throw "The dispatcher accepts -$name but does not pass it to the review." } }
     Assert-HarnessFailure { & $dispatcher -ProjectPath $fixtureRoot -Action Status -FullPass } 'FullPass applies only'
     Assert-HarnessFailure { & $dispatcher -ProjectPath $fixtureRoot -Action Dev -FullPass } 'needs the task it applies to'
     if ($review.reviewLevel -cne 'blocking' -or [IO.File]::ReadAllText($review.report) -notmatch 'Review level: blocking' -or @($script:reviewTaskLevels | Where-Object { $_ -cne 'blocking' }).Count) { throw 'Development and standalone reviews did not default to the blocking level.' }
@@ -1249,30 +1270,62 @@ try {
         foreach ($family in $bundledList.families) {
             if (@($family.models).Count -eq 0 -or @($family.models | Select-Object -Unique).Count -ne @($family.models).Count) { throw "The bundled $($family.label) review list is empty or repeats a model." }
         }
-        if ((@($bundledList.families.id) -join ',') -cne 'gpt,claude-opus') { throw 'The bundled review list lost its GPT or Claude Opus family.' }
+        if ((@($bundledList.families.id) -join ',') -cne 'claude-opus,gpt') { throw 'The bundled review list lost a family, or Claude Opus no longer reviews first.' }
+        $bundledTop = @($bundledList.families | ForEach-Object { $_.models[0] })
         $bundledPanel = Get-HarnessReviewPanel (Resolve-HarnessRunnerConfig $config)
-        if (($bundledPanel.reviewers.model -join ',') -cne 'gpt-6-astra,claude-opus-5.5' -or ($bundledPanel.reviewers.effort -join ',') -cne 'max,max' -or ($bundledPanel.reviewers.context -join ',') -cne 'long_context,long_context' -or ($bundledPanel.reviewers.source -join ',') -cne 'default,default' -or -not $bundledPanel.parallel -or $bundledPanel.note) { throw 'Without profiles, the panel did not use the top bundled GPT and Claude Opus models at max effort and long context.' }
+        if (($bundledPanel.reviewers.model -join ',') -cne ($bundledTop -join ',') -or ($bundledPanel.reviewers.effort -join ',') -cne 'max,max' -or ($bundledPanel.reviewers.context -join ',') -cne 'long_context,long_context' -or ($bundledPanel.reviewers.source -join ',') -cne 'default,default' -or -not $bundledPanel.parallel -or $bundledPanel.note) { throw 'Without profiles, the panel did not use the top bundled Claude Opus and GPT models at max effort and long context.' }
         # A session or project often runs on a weaker model; it must not replace the strongest listed reviewer.
         $weakRunnerConfig = $config | ConvertTo-Json -Depth 20 | ConvertFrom-Json
         $weakRunnerConfig.runner.model = 'gpt-5.6-sol'
         $weakRunnerConfig.runner | Add-Member -NotePropertyName reasoningEffort -NotePropertyValue 'high' -Force
         $weakRunnerPanel = Get-HarnessReviewPanel (Resolve-HarnessRunnerConfig $weakRunnerConfig)
-        if (($weakRunnerPanel.reviewers.model -join ',') -cne 'gpt-6-astra,claude-opus-5.5' -or ($weakRunnerPanel.reviewers.effort -join ',') -cne 'max,max' -or ($weakRunnerPanel.reviewers.source -join ',') -cne 'default,default') { throw 'A weaker runner or session model replaced the strongest listed GPT reviewer.' }
+        if (($weakRunnerPanel.reviewers.model -join ',') -cne ($bundledTop -join ',') -or ($weakRunnerPanel.reviewers.effort -join ',') -cne 'max,max' -or ($weakRunnerPanel.reviewers.source -join ',') -cne 'default,default') { throw 'A weaker runner or session model replaced the strongest listed GPT reviewer.' }
         $customRunnerConfig = $config | ConvertTo-Json -Depth 20 | ConvertFrom-Json
         $customRunnerConfig.runner.model = 'gpt-custom-runner'
         $customRunnerPanel = Get-HarnessReviewPanel (Resolve-HarnessRunnerConfig $customRunnerConfig ([pscustomobject]@{ restrictions = [pscustomobject]@{ allowedModels = @('gpt-custom-runner', 'claude-opus-5.5') } }))
-        if (($customRunnerPanel.reviewers.model -join ',') -cne 'gpt-custom-runner,claude-opus-5.5') { throw 'When restrictions allow no listed GPT model, the allowed runner model did not review.' }
+        if (($customRunnerPanel.reviewers.model -join ',') -cne 'claude-opus-5.5,gpt-custom-runner') { throw 'When restrictions allow no listed GPT model, the allowed runner model did not review.' }
         $singleBundledConfig = $weakRunnerConfig | ConvertTo-Json -Depth 20 | ConvertFrom-Json
         $singleBundledConfig.runner.secondReviewer = $false
         $singleBundledPanel = Get-HarnessReviewPanel (Resolve-HarnessRunnerConfig $singleBundledConfig)
-        if (@($singleBundledPanel.reviewers).Count -ne 1 -or $singleBundledPanel.reviewers[0].model -cne 'gpt-6-astra' -or $singleBundledPanel.reviewers[0].effort -cne 'max') { throw 'One reviewer did not use the strongest listed model at max effort.' }
-        $narrowedPanel = Get-HarnessReviewPanel (Resolve-HarnessRunnerConfig $config ([pscustomobject]@{ restrictions = [pscustomobject]@{ allowedModels = @('fixture-model', 'gpt-6-sol', 'claude-opus-5') } }))
+        if (@($singleBundledPanel.reviewers).Count -ne 1 -or $singleBundledPanel.reviewers[0].model -cne $bundledTop[0] -or $singleBundledPanel.reviewers[0].effort -cne 'max') { throw 'One reviewer did not use the newest Claude Opus model at max effort.' }
+        # allowedModels is a fixed list: it narrows the default models, and a model that the default list does not have still counts.
+        $listedGpt = ($bundledList.families | Where-Object id -CEQ 'gpt').models[-1]
+        $narrowedPanel = Get-HarnessReviewPanel (Resolve-HarnessRunnerConfig $config ([pscustomobject]@{ restrictions = [pscustomobject]@{ allowedModels = @('fixture-model', $listedGpt, 'claude-opus-unlisted') } }))
         $gptListing = $narrowedPanel.families | Where-Object family -CEQ 'gpt'
-        if (($narrowedPanel.reviewers.model -join ',') -cne 'gpt-6-sol,claude-opus-5' -or @($gptListing.models | Where-Object allowed).model -cne 'gpt-6-sol' -or @($gptListing.models).Count -ne @(($bundledList.families | Where-Object id -CEQ 'gpt').models).Count) { throw 'allowedModels did not narrow the bundled list or the listing lost excluded models.' }
+        if (($narrowedPanel.reviewers.model -join ',') -cne "claude-opus-unlisted,$listedGpt" -or @($gptListing.models | Where-Object allowed).model -cne $listedGpt -or @($gptListing.models).Count -ne @(($bundledList.families | Where-Object id -CEQ 'gpt').models).Count) { throw 'allowedModels did not narrow the bundled list or the listing lost excluded models.' }
         $profiledPanel = Get-HarnessReviewPanel (Resolve-HarnessRunnerConfig $config ([pscustomobject]@{ profiles = $panelProfiles }))
-        if (($profiledPanel.reviewers.model -join ',') -cne 'gpt-fixture-2,claude-opus-fixture-2' -or ($profiledPanel.reviewers.source -join ',') -cne 'profile,profile') { throw 'Supplied profiles did not take precedence over the bundled list.' }
+        if (($profiledPanel.reviewers.model -join ',') -cne 'claude-opus-fixture-2,gpt-fixture-2' -or ($profiledPanel.reviewers.source -join ',') -cne 'profile,profile') { throw 'Supplied profiles did not take precedence over the bundled list.' }
     }
     finally { $env:SKILLVAULT_REVIEW_MODELS = $reviewModelsFixture }
+    $modelTable = Join-Path $fixtureRoot 'model-table.yml'
+    $savedModels = Join-Path $fixtureRoot 'saved-models/review-models.json'
+    $savedModelTable = $env:SKILLVAULT_MODEL_TABLE
+    try {
+        $env:SKILLVAULT_MODEL_TABLE = $modelTable
+        if ((Update-HarnessReviewModels $savedModels).status -cne 'Skipped' -or (Test-Path -LiteralPath $savedModels)) { throw 'A fixed fixture list did not skip the model update.' }
+        Remove-Item Env:SKILLVAULT_REVIEW_MODELS
+        $bundledFirst = @((Get-HarnessReviewModelList -SavedPath $savedModels).families | ForEach-Object { $_.models[0] }) -join ','
+        $tableRows = @("Claude Opus 5.9|true", "'Claude Opus 5.10'|true", 'Claude Opus 6|false', 'Claude Opus 5.10 (fast mode) (preview)|true', 'Claude Sonnet 9|true', 'GPT-7 Luna|true', 'GPT-7 Sol|true', 'GPT-6.9 Astra|true', "'GPT-6.10 Astra'|true", 'GPT-9 mini|true')
+        $writeTable = { param([string[]]$Rows) [IO.File]::WriteAllText($modelTable, "# comment`n`n" + (($Rows | ForEach-Object { $row = $_ -split '\|'; "- name: $($row[0])`n  dotcom: true`n  cli: $($row[1])`n  vscode: true`n" }) -join "`n")) }
+        & $writeTable $tableRows
+        $modelUpdate = Update-HarnessReviewModels $savedModels
+        $dynamicList = Get-HarnessReviewModelList -SavedPath $savedModels
+        if ($modelUpdate.status -cne 'Updated' -or ($modelUpdate.first -join ',') -cne 'claude-opus-5.10,gpt-6.10-astra') { throw "The model update did not save the newest models: $($modelUpdate | ConvertTo-Json -Compress)" }
+        if (($dynamicList.families[0].models -join ',') -cne 'claude-opus-5.10,claude-opus-5.9') { throw 'Claude Opus models were not ranked by version, or a preview, unsupported, or foreign model was listed.' }
+        if (($dynamicList.families[1].models -join ',') -cne 'gpt-6.10-astra,gpt-6.9-astra,gpt-7-sol,gpt-7-luna') { throw 'GPT models were not ranked with Astra first, then by version and tier.' }
+        if ((Update-HarnessReviewModels $savedModels).status -cne 'Unchanged') { throw 'An update without new models was reported as a change.' }
+        $savedText = [IO.File]::ReadAllText($savedModels)
+        & $writeTable @($tableRows | Where-Object { $_ -notmatch 'Opus' })
+        $failedUpdate = Update-HarnessReviewModels $savedModels
+        if ($failedUpdate.status -cne 'Failed' -or $failedUpdate.reason -notmatch 'Claude Opus' -or [IO.File]::ReadAllText($savedModels) -cne $savedText) { throw 'A table without a family did not fail the update and keep the last list.' }
+        Remove-Item -LiteralPath $modelTable
+        if ((Update-HarnessReviewModels $savedModels).status -cne 'Failed' -or [IO.File]::ReadAllText($savedModels) -cne $savedText) { throw 'An unavailable table did not keep the last list.' }
+        foreach ($ignored in @(($savedText -replace '"updated": "[^"]+"', '"updated": "2000-01-01"'), '{ damaged')) {
+            [IO.File]::WriteAllText($savedModels, $ignored)
+            if ((@((Get-HarnessReviewModelList -SavedPath $savedModels).families | ForEach-Object { $_.models[0] }) -join ',') -cne $bundledFirst) { throw 'A damaged or older saved list replaced the bundled list.' }
+        }
+    }
+    finally { $env:SKILLVAULT_REVIEW_MODELS = $reviewModelsFixture; $env:SKILLVAULT_MODEL_TABLE = $savedModelTable }
     $observedRejections = @(
         [pscustomobject]@{ kind = 'model'; error = 'Error: Model "zz-not-a-model" from --model flag is not available.'; supported = '' }
         [pscustomobject]@{ kind = 'no-effort'; error = 'Error: Model "claude-haiku-4.5" does not support reasoning effort configuration (requested: "max").'; supported = '' }
@@ -1444,6 +1497,51 @@ try {
         $noneListed = Invoke-HarnessReview $paths -Scope 'Listed none available fixture' -RunnerProfile (& $listedProfile)
         $noneReport = [IO.File]::ReadAllText($noneListed.report)
         if ($noneListed.status -cne 'Failed' -or $noneListed.complete -or $noneReport -notmatch 'No reviewer could start' -or $noneReport -match '"verdict": "clean"' -or ($fallback.Calls -join ',') -cne 'gpt-a:max,claude-opus-b:max') { throw 'A review where no listed model could start was not reported as a failure.' }
+        # One reviewer runs by default, the first family. The second one joins only when the request or a
+        # setting asks for both, and it takes over when no model of the first one is usable (owner decision, 2026-12-27).
+        '{"families":[{"id":"claude-opus","label":"Claude Opus","pattern":"claude-opus-*","models":["claude-opus-a","claude-opus-b"]},{"id":"gpt","label":"GPT","pattern":"gpt-*","models":["gpt-a"]}]}' | Set-Content -LiteralPath $env:SKILLVAULT_REVIEW_MODELS -Encoding UTF8
+        $fallback.EffortLimits = @{}
+        $defaultReviewConfig = $config | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+        $defaultReviewConfig.runner.PSObject.Properties.Remove('fullPass')
+        $defaultReviewConfig.runner.secondReviewer = $null
+        $ranModels = { @($fallback.Calls | ForEach-Object { ($_ -split ':')[0] }) -join '+' }
+        foreach ($case in @(
+                @{ name = 'default'; calls = 'claude-opus-a'; note = 'the default; both run when asked' }
+                @{ name = 'both reviewers'; options = @{ SecondReviewer = $true }; calls = 'claude-opus-a+gpt-a'; note = '^$' }
+                @{ name = 'full pass'; options = @{ FullPass = $true }; calls = 'claude-opus-a+claude-opus-a'; note = 'the default' }
+                @{ name = 'both on full'; options = @{ FullPanel = $true }; calls = 'claude-opus-a+gpt-a+claude-opus-a+gpt-a'; note = '^$' }
+                @{ name = 'project with both'; runner = @{ secondReviewer = $true }; calls = 'claude-opus-a+gpt-a'; note = '^$' }
+                @{ name = 'project with both on full'; runner = @{ fullPanel = $true }; calls = 'claude-opus-a+gpt-a'; note = '^$' }
+                @{ name = 'project with one'; runner = @{ secondReviewer = $false }; options = @{ SecondReviewer = $true }; calls = 'claude-opus-a'; note = 'secondReviewer is false' }
+                @{ name = 'unavailable Claude Opus'; unavailable = @('claude-opus-a', 'claude-opus-b'); calls = 'claude-opus-a+claude-opus-b+gpt-a'; note = 'accepted no allowed Claude Opus model' }
+                @{ name = 'excluded Claude Opus'; allowed = @('gpt-a', 'fixture-model'); calls = 'gpt-a'; note = 'restrictions allow no Claude Opus model' })) {
+            $caseConfig = $defaultReviewConfig | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+            if ($case.runner) { foreach ($key in $case.runner.Keys) { $caseConfig.runner | Add-Member -NotePropertyName $key -NotePropertyValue $case.runner[$key] -Force } }
+            Write-HarnessJson $paths.Config $caseConfig
+            $fallback.Calls.Clear()
+            $fallback.Unavailable = @($case.unavailable | Where-Object { $_ })
+            $options = if ($case.options) { $case.options } else { @{} }
+            if ($case.allowed) { $options.RunnerContext = [pscustomobject]@{ restrictions = [pscustomobject]@{ allowedModels = $case.allowed } } }
+            $caseReview = Invoke-HarnessReview $paths -Scope "Reviewers fixture: $($case.name)" @options
+            if ($caseReview.status -cne 'clean' -or (& $ranModels) -cne $case.calls -or $caseReview.reviewerNote -notmatch $case.note) { throw "The '$($case.name)' review ran the wrong reviewers: $(& $ranModels) / $($caseReview.reviewerNote)" }
+        }
+        # A second reviewer that a request adds has not read the code yet, so a documentation round is not skipped for it.
+        Write-HarnessJson $paths.Config $defaultReviewConfig
+        $fallback.Unavailable = @()
+        $changedSnapshot = ${function:Get-HarnessSnapshot}
+        try {
+            Set-Item Function:Get-HarnessSnapshot -Value $skipSnapshot
+            $skipFiles.Clear()
+            $skipFiles['src/app.ps1'] = 'one'
+            $readers = @(foreach ($round in @(@{ docs = 'one' }, @{ docs = 'two' }, @{ docs = 'two'; both = $true }, @{ docs = 'three'; both = $true })) {
+                    $skipFiles['README.md'] = $round.docs
+                    $fallback.Calls.Clear()
+                    $roundReview = Invoke-HarnessReview $paths -Scope 'Second reader fixture' -SecondReviewer:([bool]$round.both)
+                    "$($roundReview.status) $(& $ranModels)".Trim()
+                }) -join ', '
+        }
+        finally { Set-Item Function:Get-HarnessSnapshot -Value $changedSnapshot }
+        if ($readers -cne 'clean claude-opus-a, Skipped, clean claude-opus-a+gpt-a, Skipped') { throw "A request for both reviewers was skipped before the second one read the code, or was not skipped after that: $readers" }
     }
     finally {
         Write-HarnessJson $paths.Config $config
@@ -1524,18 +1622,19 @@ try {
     $bothOutcome = Invoke-HarnessCycle $paths -RunnerContext $sequentialContext
     $bothRuns = @((Read-HarnessState $paths).runs | Where-Object taskId -CEQ $bothTask.id)
     if ($bothOutcome.status -cne 'Completed' -or (($loopFixture.Calls | ForEach-Object { "$($_.phase):$($_.model)" }) -join ',') -cne 'Fresh:gpt-fixture-2,Fresh:claude-opus-fixture-2' -or $bothRuns[-1].model -cne 'gpt-fixture-2 + claude-opus-fixture-2') { throw 'A task that asked for both reviewers did not run them both in its Full pass.' }
-    # By default a clean Changes pass completes the task. A request saved on the task turns the Full pass on,
-    # and a task left waiting at the Full pass after it was turned off completes without a reviewer.
+    # By default one reviewer runs the Changes pass, and a clean pass completes the task. A request saved on the task
+    # turns the Full pass on, and a task left waiting at the Full pass after it was turned off completes without a reviewer.
     $offConfig = $config | ConvertTo-Json -Depth 20 | ConvertFrom-Json
     $offConfig.runner.PSObject.Properties.Remove('fullPass')
+    $offConfig.runner.secondReviewer = $null
     Write-HarnessJson $paths.Config $offConfig
     try {
         $loopFixture.Calls.Clear()
         $offTask = Add-HarnessTask -Paths $paths -Title 'Default review' -Description 'Complete on the Changes pass' -Scope 'off.txt' -Acceptance 'The Changes review is clean' -Kind fix -Risk Low
         $null = Queue-HarnessTask $paths $offTask.id 'now'
-        $offOutcome = Invoke-HarnessCycle $paths
+        $offOutcome = Invoke-HarnessCycle $paths -RunnerContext $sequentialContext
         $offRuns = @((Read-HarnessState $paths).runs | Where-Object taskId -CEQ $offTask.id)
-        if ($offOutcome.status -cne 'Completed' -or (& $loopPhases) -cne 'Develop,Review' -or ($offRuns.phase -join ',') -cne 'Develop,Validate') { throw "A default development review ran the Full pass: $(& $loopPhases)" }
+        if ($offOutcome.status -cne 'Completed' -or (& $loopPhases) -cne 'Develop,Review' -or $offRuns[-1].model -cne 'gpt-fixture-2' -or ($offRuns.phase -join ',') -cne 'Develop,Validate') { throw "A default development review did not run exactly one reviewer, or ran the Full pass: $(& $loopPhases)" }
         $loopFixture.Calls.Clear()
         $fullTask = Add-HarnessTask -Paths $paths -Title 'Full pass task' -Description 'Ask for the Full pass' -Scope 'full.txt' -Acceptance 'The Full pass runs' -Kind fix -Risk Low
         $null = Queue-HarnessTask $paths $fullTask.id 'next' -FullPass
@@ -1554,6 +1653,34 @@ try {
         $null = Queue-HarnessTask $paths $waitingTask.id 'now'
         $waitingOutcome = Invoke-HarnessCycle $paths
         if ($waitingOutcome.status -cne 'Completed' -or $loopFixture.Calls.Count -ne 0) { throw 'A task waiting at the Full pass after it was turned off started a reviewer.' }
+        # "both reviewers" is saved on the task. When only one reviewer read the task's code, the task goes back to its
+        # Changes review, and that round is not skipped; when both read it, the task continues where it was.
+        foreach ($case in @(@{ request = @{ SecondReviewer = $true }; calls = 'Develop:,Review:gpt-fixture-2,Review:claude-opus-fixture-2' }, @{ request = @{ FullPanel = $true }; calls = 'Develop:,Review:gpt-fixture-2,Review:claude-opus-fixture-2,Fresh:gpt-fixture-2,Fresh:claude-opus-fixture-2' })) {
+            $request = $case.request
+            $pairTask = Add-HarnessTask -Paths $paths -Title "Ask for $($request.Keys)" -Description 'Ask for both reviewers' -Scope 'pair.txt' -Acceptance 'Both reviewers are clean' -Kind fix -Risk Low
+            $null = Queue-HarnessTask $paths $pairTask.id 'now' @request
+            $loopFixture.Calls.Clear()
+            $pairOutcome = Invoke-HarnessCycle $paths -RunnerContext $sequentialContext
+            $ran = ($loopFixture.Calls | ForEach-Object { "$($_.phase):$($_.model)" }) -join ','
+            if ($pairOutcome.status -cne 'Completed' -or $ran -cne $case.calls) { throw "A task that asked for '$($request.Keys)' ran the wrong reviewers: $ran" }
+        }
+        foreach ($case in @(@{ read = 'gpt-fixture-2 + claude-opus-fixture-2'; calls = '' }, @{ read = 'gpt-fixture-2'; calls = 'Review:gpt-fixture-2,Review:claude-opus-fixture-2' })) {
+            $readTask = Add-HarnessTask -Paths $paths -Title "Read by $($case.read)" -Description 'Ask for both reviewers later' -Scope 'read.txt' -Acceptance 'Both reviewers are clean' -Kind fix -Risk Low
+            $readSnapshot = Get-HarnessSnapshot $paths $offConfig $fixtureRoot
+            $null = Update-HarnessState $paths {
+                param($saved)
+                $read = Get-HarnessTask $saved $readTask.id
+                $read.phase = 'Fresh'
+                $read.snapshot = $readSnapshot
+                $saved.runs = @($saved.runs) + @([pscustomobject][ordered]@{ id = "read-$($readTask.id)"; taskId = $readTask.id; phase = 'Validate'; status = 'Running'; startedAt = [datetimeoffset]::UtcNow.ToString('o'); finishedAt = [datetimeoffset]::UtcNow.ToString('o'); model = $case.read; effort = 'max'; repositoryRef = ''; repositoryRoot = ''; workspace = $fixtureRoot; report = ''; exitCode = '0' })
+            }
+            $null = Queue-HarnessTask $paths $readTask.id 'now' -SecondReviewer
+            $asked = Get-HarnessTask (Read-HarnessState $paths) $readTask.id
+            $loopFixture.Calls.Clear()
+            $readOutcome = Invoke-HarnessCycle $paths -RunnerContext $sequentialContext
+            $ran = ($loopFixture.Calls | ForEach-Object { "$($_.phase):$($_.model)" }) -join ','
+            if ($readOutcome.taskId -cne $readTask.id -or $readOutcome.status -cne 'Completed' -or $ran -cne $case.calls -or ($asked.reviewPending -eq $true) -ne [bool]$case.calls) { throw "After a review by $($case.read), a request for both reviewers ran: $ran" }
+        }
     }
     finally { Write-HarnessJson $paths.Config $config }
     # A development round that changed only documentation or configuration runs its tests without a reviewer,
@@ -1892,6 +2019,15 @@ try {
     $null = & $timerPath -ProjectPath $fixtureRoot -Topic review -IntervalDay 1 -Apply
     $reviewTimer = $timerState.Tasks | Where-Object { $_.TaskName -ceq $reviewPreview.taskName }
     if ($reviewTimer.Action.Arguments -notmatch '-Action Review -Scheduled' -or $reviewTimer.Settings.Limit.TotalMinutes -ne 6) { throw 'Review timer lost its read-only runner action or bounded review budget.' }
+    # One reviewer runs by default, but a task or a later setting can add the second one, so the time limit has room for both.
+    $roomConfig = $config | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+    $roomConfig.runner.secondReviewer = $null
+    $roomConfig | Add-Member -NotePropertyName restrictions -NotePropertyValue ([pscustomobject]@{ maxParallelReviewers = 1 }) -Force
+    Write-HarnessJson $paths.Config $roomConfig
+    $env:SKILLVAULT_REVIEW_MODELS = $bundledReviewModels
+    try { $null = & $timerPath -ProjectPath $fixtureRoot -Topic review -IntervalDay 1 -InstanceMode Reuse -Apply }
+    finally { $env:SKILLVAULT_REVIEW_MODELS = $reviewModelsFixture; Write-HarnessJson $paths.Config $config }
+    if (($timerState.Tasks | Where-Object { $_.TaskName -ceq $reviewPreview.taskName }).Settings.Limit.TotalMinutes -ne 10) { throw 'The timer limit has no room for a second reviewer that runs after the first one.' }
     $updatedReview = & $timerPath -ProjectPath $fixtureRoot -Topic REVIEW -IntervalDay 0.5 -InstanceMode Reuse -Apply | ConvertFrom-Json
     $reviewTimer = $timerState.Tasks | Where-Object { $_.TaskName -ceq $reviewPreview.taskName }
     if ($updatedReview.operation -cne 'Update' -or $timerState.Tasks.Count -ne 2 -or $reviewTimer.Trigger.Interval.TotalHours -ne 12) { throw 'Repeating the review purpose failed to upsert its existing timer.' }

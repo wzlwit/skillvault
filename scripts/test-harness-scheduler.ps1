@@ -36,6 +36,8 @@ $syncHeartbeat = ${function:Sync-HarnessHeartbeat}
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('sv-scheduler-' + [guid]::NewGuid().ToString('N'))
 $savedFixtureOwnershipRoot = $env:SKILLVAULT_OWNERSHIP_ROOT
 $env:SKILLVAULT_OWNERSHIP_ROOT = Join-Path $fixture 'runtime-ownership'
+$savedModelTable = $env:SKILLVAULT_MODEL_TABLE
+$env:SKILLVAULT_MODEL_TABLE = Join-Path $fixture 'model-table.yml'
 try {
     if ($LayoutOnly) {
         $project = Join-Path $fixture 'declarative'
@@ -365,6 +367,7 @@ if ($RetryPlanPath) {
     $transportPaths = Get-HarnessSchedulerPaths (Join-Path $fixture 'refresh-transport')
     $transportDefinition = [pscustomobject]@{ key = 'transport'; kind = 'refresh'; directory = $fixture; executable = 'pwsh'; arguments = @('-NoProfile', '-NonInteractive', '-File', $refreshFixture, '-RunOnce') }
     $transportJob = (Set-HarnessSchedule $transportPaths $transportDefinition '1d' -Now ([datetimeoffset]::UtcNow) -Apply).job
+    [IO.File]::WriteAllText($env:SKILLVAULT_MODEL_TABLE, "- name: Claude Opus 90`n  cli: true`n- name: GPT-90 Astra`n  cli: true`n")
     foreach ($attempt in @(0, 1)) {
         $transportState = Read-HarnessSchedules $transportPaths
         $transportJob = $transportState.jobs[0]
@@ -375,6 +378,10 @@ if ($RetryPlanPath) {
         $completedJob = (Read-HarnessSchedules $transportPaths).jobs[0]
         if ($completedJob.active -or ($attempt -eq 0 -and $completedJob.refreshRetry.attempt -ne 1) -or ($attempt -eq 1 -and ($completedJob.refreshRetry -or $completedJob.lastResult.status -cne 'Succeeded'))) { throw 'Refresh receipt transport did not persist, apply, and clear the bounded retry.' }
         if (@(Get-ChildItem -LiteralPath $transportPaths.Receipts -Filter 'refresh-retry-*').Count) { throw 'Refresh retry input was not cleaned up.' }
+        $modelReceipt = (Get-Content (Join-Path $transportPaths.Receipts ($transportJob.id + '.json')) -Raw | ConvertFrom-Json).reviewModels
+        $modelFile = Join-Path $fixture 'review-models.json'
+        if ($attempt -eq 0 -and ($modelReceipt.status -cne 'Updated' -or ((Get-Content $modelFile -Raw | ConvertFrom-Json).families | ForEach-Object { $_.models }) -join ',' -cne 'claude-opus-90,gpt-90-astra')) { throw 'A scheduled refresh did not save the current review models.' }
+        if ($attempt -eq 1 -and $modelReceipt) { throw 'A refresh retry updated the review models again.' }
     }
     Remove-Item (Join-Path (Split-Path -Parent $refreshFixture) 'invoked.txt')
     $refreshManifest.runtimeInterfaces.'structured-refresh' = 3
@@ -423,5 +430,6 @@ if ($RetryPlanPath) {
 }
 finally {
     $env:SKILLVAULT_OWNERSHIP_ROOT = $savedFixtureOwnershipRoot
+    $env:SKILLVAULT_MODEL_TABLE = $savedModelTable
     if (Test-Path -LiteralPath $fixture) { Remove-Item -LiteralPath $fixture -Recurse -Force }
 }

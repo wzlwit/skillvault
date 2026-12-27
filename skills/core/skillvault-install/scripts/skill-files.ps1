@@ -405,9 +405,7 @@ function Merge-SkillFolder {
     $same = {
         param($left, $right)
         if (-not $left -or -not $right) { return (-not $left) -and (-not $right) }
-        $leftText = & $read $left; $rightText = & $read $right
-        if ($leftText.Contains([char]0) -or $rightText.Contains([char]0)) { return $leftText -ceq $rightText }
-        return $leftText.Replace("`r`n", "`n") -ceq $rightText.Replace("`r`n", "`n")
+        return Test-SkillFileEqual -Left $left -Right $right
     }
     $conflicts = [System.Collections.Generic.List[string]]::new()
     New-Item -ItemType Directory -Path $Destination -Force | Out-Null
@@ -645,6 +643,24 @@ function Get-SkillFiles {
     return @($skillFiles | Sort-Object -Property RelativePath)
 }
 
+# Git can write CRLF where GitHub serves LF, so text files that differ only in line endings are equal. Binary files must match exactly.
+function Test-SkillFileEqual {
+    param(
+        [Parameter(Mandatory = $true)][string]$Left,
+        [Parameter(Mandatory = $true)][string]$Right
+    )
+
+    # Latin-1 maps every byte to one character, so the comparison cannot fail on an encoding.
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $leftText = $latin1.GetString([System.IO.File]::ReadAllBytes($Left))
+    $rightText = $latin1.GetString([System.IO.File]::ReadAllBytes($Right))
+    if (-not $leftText.Contains([char]0) -and -not $rightText.Contains([char]0)) {
+        $leftText = $leftText.Replace("`r`n", "`n")
+        $rightText = $rightText.Replace("`r`n", "`n")
+    }
+    return [string]::Equals($leftText, $rightText, [System.StringComparison]::Ordinal)
+}
+
 function Test-SkillContentEqual {
     param(
         [Parameter(Mandatory = $true)][string]$Source,
@@ -667,11 +683,12 @@ function Test-SkillContentEqual {
         if ($sourceFiles[$index].RelativePath -cne $targetFiles[$index].RelativePath) {
             return $false
         }
-        $sourceBytes = [System.IO.File]::ReadAllBytes($sourceFiles[$index].FullName)
-        $targetBytes = [System.IO.File]::ReadAllBytes($targetFiles[$index].FullName)
-        if (-not $byteComparer.Equals($sourceBytes, $targetBytes)) {
-            return $false
+        # -Complete checks rollback copies, which must match byte for byte.
+        $equal = if ($Complete) {
+            $byteComparer.Equals([System.IO.File]::ReadAllBytes($sourceFiles[$index].FullName), [System.IO.File]::ReadAllBytes($targetFiles[$index].FullName))
         }
+        else { Test-SkillFileEqual -Left $sourceFiles[$index].FullName -Right $targetFiles[$index].FullName }
+        if (-not $equal) { return $false }
     }
 
     return $true

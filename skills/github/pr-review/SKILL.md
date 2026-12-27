@@ -3,7 +3,7 @@ name: pr-review
 description: "[broad|list|configure] Alone: review watched PRs. Text: review that PR. Review PRs from a URL, a repository, or the user-wide watchlist for blocking issues in isolated snapshots; broad also reports minor and existing issues. Overlaps with harness-review on general review and differential-review on security; owns remote selection and isolated evidence, while pr-watch manages targets."
 metadata:
   author: wzlwit
-  version: "1.0.0"
+  version: "2.0.0"
 argument-hint: "[broad|list|configure] [<PR or repository URL>]"
 ---
 
@@ -78,8 +78,9 @@ around.
    anchors. By default the review level is `blocking`: only what blocks merging the PR. `broad`, or
    a saved `reviewLevel: broad`, reports every issue with evidence, including minor and pre-existing
    ones; a per-run choice changes no saved setting. A saved `critical` reads as `blocking`.
-4. Use the first saved profile allowed by current restrictions, or by default the strongest allowed
-   model in the harness review list, skipping models and effort levels the CLI rejects before any
+4. Use the first saved profile allowed by current restrictions, or by default the newest allowed
+   Claude Opus model, then the other models in the harness review list, skipping models and effort
+   levels the CLI rejects before any
    model work. Saved profiles are never replaced. Time, PR-count, and credit limits apply only when
    saved. No unlimited agents or context is implied.
 5. Skip unchanged completed snapshots unless the request says "again"; a broad result also covers a

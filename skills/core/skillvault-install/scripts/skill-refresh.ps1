@@ -149,6 +149,32 @@ function Update-SkillLocalCheckout {
     }
 }
 
+function Get-SkillRepositoryCopy {
+    # A SkillVault repository can commit project copies of its own skills in .github/skills.
+    param([Parameter(Mandatory = $true)][string]$RepoPath, [Parameter(Mandatory = $true)][string]$Name, [Parameter(Mandatory = $true)][string]$SourcePath)
+
+    $path = ".github/skills/$Name"
+    $folder = Join-Path $RepoPath $path
+    $recordPath = Join-Path $folder '.skillvault-install.json'
+    if (-not (Test-Path -LiteralPath $recordPath -PathType Leaf)) { return $null }
+    $record = Get-Content -LiteralPath $recordPath -Raw | ConvertFrom-Json
+    if ($record.sourcePath -cne $SourcePath -or $record.requestedVersion -cne 'latest') { return $null }
+    $current = Test-SkillContentEqual -Source (Join-Path $RepoPath $SourcePath) -Target $folder
+    return [pscustomobject]@{ Path = $path; Folder = $folder; RecordPath = $recordPath; Current = $current }
+}
+
+function Update-SkillRepositoryCopy {
+    param([Parameter(Mandatory = $true)]$Copy, [Parameter(Mandatory = $true)][string]$SkillPath, [Parameter(Mandatory = $true)][string]$Revision)
+
+    # Change only the base and the time in the record, so the commit shows no unrelated differences.
+    $record = [System.IO.File]::ReadAllText($Copy.RecordPath)
+    $record = [regex]::Replace($record, '("sourceRevision"\s*:\s*")[^"]*"', '${1}' + $Revision + '"')
+    $record = [regex]::Replace($record, '("installedAt"\s*:\s*")[^"]*"', '${1}' + (Get-Date).ToUniversalTime().ToString('o') + '"')
+    Get-ChildItem -LiteralPath $Copy.Folder -Force | Remove-Item -Recurse -Force
+    Get-ChildItem -LiteralPath $SkillPath -Force | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $Copy.Folder -Recurse -Force }
+    [System.IO.File]::WriteAllText($Copy.RecordPath, $record, [System.Text.UTF8Encoding]::new($false))
+}
+
 function Publish-SkillAdaptations {
     param(
         [Parameter(Mandatory = $true)][string]$RepoUrl,
@@ -160,7 +186,8 @@ function Publish-SkillAdaptations {
 
     $catalogPath = Join-Path $RepoPath 'catalog.json'
     if (-not (Test-Path -LiteralPath $catalogPath -PathType Leaf)) { return }
-    $adaptations = @(foreach ($entry in @(Get-Content -LiteralPath $catalogPath -Raw | ConvertFrom-Json)) {
+    # Windows PowerShell returns a JSON array as one object; ForEach-Object gives its entries in both versions.
+    $adaptations = @(foreach ($entry in @(Get-Content -LiteralPath $catalogPath -Raw | ConvertFrom-Json | ForEach-Object { $_ })) {
         if ([string]::IsNullOrWhiteSpace([string]$entry.path)) { continue }
         $manifestPath = Join-Path (Join-Path $RepoPath ([string]$entry.path)) 'skill.json'
         if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { continue }
@@ -187,9 +214,11 @@ function Publish-SkillAdaptations {
         foreach ($entry in $adaptations) {
             $name = [string]$entry.name
             $relativePath = [string]$entry.path
+            $changedPaths = @($relativePath)
             try {
                 $skillPath = Resolve-SkillSourcePath -RepositoryRoot $RepoPath -SourcePath $relativePath
                 $manifest = Read-SkillManifest -SkillPath $skillPath -ExpectedName $name
+                $copy = Get-SkillRepositoryCopy -RepoPath $RepoPath -Name $name -SourcePath $relativePath
                 $upstreamRoot = Sync-SkillSourceRepository -RepoUrl ([string]$manifest.upstream.repo) -CacheRoot (Join-Path $cacheRoot 'upstream') -Version ([string]$manifest.upstream.version)
                 $commit = (Invoke-RefreshGit $upstreamRoot @('rev-parse', 'HEAD')).Text
                 $source = "$(ConvertTo-SkillRepoIdentity ([string]$manifest.upstream.repo))@$($commit.Substring(0, [Math]::Min(7, $commit.Length)))"
@@ -204,14 +233,24 @@ function Publish-SkillAdaptations {
                 if (-not $merge.Changed) { continue }
                 if ((Invoke-RefreshGit $RepoPath @('add', '--all', '--', $relativePath)).ExitCode -ne 0) { throw "Cannot stage $relativePath." }
                 if ((Invoke-RefreshGit $RepoPath @('diff', '--cached', '--quiet')).ExitCode -eq 0) { continue }
+                if ($copy.Current) {
+                    # The copy equaled its source before the merge, so it gets the merged source in the same commit.
+                    $changedPaths += $copy.Path
+                    $mergedTree = (Invoke-RefreshGit $RepoPath @('write-tree')).Text
+                    $mergedRevision = Invoke-RefreshGit $RepoPath @('rev-parse', '--verify', '--quiet', "${mergedTree}:$relativePath")
+                    if ($mergedRevision.ExitCode -ne 0) { throw "Cannot read the merged version of $relativePath." }
+                    Update-SkillRepositoryCopy -Copy $copy -SkillPath $skillPath -Revision $mergedRevision.Text
+                    if ((Invoke-RefreshGit $RepoPath @('add', '--all', '--', $copy.Path)).ExitCode -ne 0) { throw "Cannot stage $($copy.Path)." }
+                }
+                elseif ($copy) { Write-SkillRefreshMessage "Skipped project copy $($copy.Path): it differs from its source; update it in the repository." }
                 $commitResult = Invoke-RefreshGit $RepoPath @('commit', '--quiet', '-m', "refresh: merge $source into $name")
                 if ($commitResult.ExitCode -ne 0) { throw "Commit failed: $($commitResult.Text)" }
                 $committed.Add($name)
             }
             catch {
-                $null = Invoke-RefreshGit $RepoPath @('reset', '--quiet', '--', $relativePath)
-                $null = Invoke-RefreshGit $RepoPath @('checkout', '--quiet', '--', $relativePath)
-                $null = Invoke-RefreshGit $RepoPath @('clean', '-fdq', '--', $relativePath)
+                $null = Invoke-RefreshGit $RepoPath (@('reset', '--quiet', '--') + $changedPaths)
+                $null = Invoke-RefreshGit $RepoPath (@('checkout', '--quiet', '--') + $changedPaths)
+                $null = Invoke-RefreshGit $RepoPath (@('clean', '-fdq', '--') + $changedPaths)
                 [void]$Failures.Add("${name}: adaptation update failed - $($_.Exception.Message)")
                 $Unresolved.Add([pscustomobject]@{ name = $name; status = 'Failed'; reason = "AdaptationUpdateFailed: $($_.Exception.Message)" })
                 Write-SkillRefreshMessage "Failed adaptation update: ${name}: $($_.Exception.Message)"

@@ -57,11 +57,11 @@ must report initialization as pending rather than manufacture runtime configurat
    dependency, by its exact name, without another prompt per skill. Honor an explicit supported scope, otherwise the manifest
    default and then project scope. Review replacements separately; preserve pins and custom copies.
    For missing skills, follow the installer's verified source selection: the intended
-   `C:\repos\skillvault` checkout or an explicitly approved checkout path ("from <path>"), never a cache or another
-   session's clone chosen implicitly. Read its actual catalog/bundles and show source paths separately
-   from this project's installation targets. Missing source selection blocks the install step;
-   approval to create the harness does not authorize cloning, updating another checkout, or
-   discarding its changes.
+   `C:\repos\skillvault` checkout, an explicitly approved checkout path ("from <path>"), or, without a
+   checkout, its GitHub download, never a cache or another session's clone chosen implicitly. Read the
+   source's actual catalog/bundles and show source paths separately from this project's installation
+   targets. An unavailable source blocks the install step; approval to create the harness does not
+   authorize cloning, updating another checkout, or discarding its changes.
 3. Read the runtime guide (`harness-runtime/references/runtime.md`), then run the shared dispatcher (`harness-runtime/scripts/harness.ps1`):
 
    ```powershell

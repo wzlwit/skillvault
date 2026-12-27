@@ -1,1 +1,3 @@
+# Write the same bytes that GitHub serves, so a clone and an online install match.
+* text=auto eol=lf
 *.sh text eol=lf

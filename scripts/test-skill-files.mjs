@@ -1139,8 +1139,9 @@ test('harness review panel and development loop share one runtime contract', () 
   }
   assert.match(panel.replace(/\s+/g, ' '), /before any model work/);
   const list = parseJson(fs.readFileSync(path.join(planning, 'harness-runtime/scripts/review-models.json'), 'utf8'), 'review-models.json');
-  assert.deepEqual(list.families.map(family => family.id), ['gpt', 'claude-opus']);
-  assert.equal(list.families[0].models[0], 'gpt-6-astra', 'The owner ranks gpt-6-astra as the strongest GPT reviewer');
+  assert.deepEqual(list.families.map(family => family.id), ['claude-opus', 'gpt'], 'Claude Opus reviews first; GPT is the second reviewer');
+  assert.equal(list.families[1].tiers[0], 'astra', 'The owner ranks Astra as the strongest GPT tier');
+  assert.match(list.updated, /^\d{4}-\d{2}-\d{2}$/);
   for (const family of list.families) {
     const prefix = family.pattern.replace(/\*$/, '');
     assert.ok(family.models.length > 0, `Empty ${family.label} review list`);
@@ -1245,6 +1246,23 @@ test('the Full pass is off unless asked for, and runs the Claude Opus reviewer a
   assert.match(guide, /^\| `fullPass` \|/m, 'The runner settings table lists fullPass');
   assert.match(guide, /^\| `fullPanel` \|/m, 'The runner settings table lists fullPanel');
   assert.match(read('skills/github/pr-review/references/runtime.md'), /^\| `fullPass` \| `false`/m, 'PR review settings list fullPass, off by default');
+});
+
+test('reviews promise one reviewer and add the second one only on request', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const read = relative => fs.readFileSync(path.join(root, relative), 'utf8');
+  const runtime = parseJson(read('skills/planning/harness-runtime/skill.json'), 'harness-runtime/skill.json');
+  assert.equal(runtime.runtimeInterfaces['review-panel'], 1);
+  for (const consumer of ['harness-review', 'harness-dev']) {
+    const manifest = parseJson(read(`skills/planning/${consumer}/skill.json`), `${consumer}/skill.json`);
+    // An older runtime runs two reviewers by default and rejects -SecondReviewer, so it must not run these topics.
+    assert.equal(manifest.requiredInterfaces['harness-runtime']['review-panel'], 1, `${consumer} must require the review panel interface`);
+    assert.match(read(`skills/planning/${consumer}/SKILL.md`), /"both reviewers"[\s\S]{0,200}-SecondReviewer/, `${consumer} must map "both reviewers" to -SecondReviewer`);
+  }
+  const panel = read('skills/planning/harness-runtime/references/runtime.md').split(/^## Review Panel\r?$/m)[1]?.split(/^##+ /m)[0] ?? '';
+  for (const identifier of ['`Review -SecondReviewer`', '`Dev -Id <task> -SecondReviewer`', '`runner.secondReviewer: true`', '`runner.fullPanel: true`']) {
+    assert.ok(panel.includes(identifier), `Review Panel lost ${identifier}`);
+  }
 });
 
 test('local rounds that change only documentation or configuration skip the Changes review', () => {

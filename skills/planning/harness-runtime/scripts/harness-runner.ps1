@@ -1,5 +1,6 @@
 . (Join-Path $PSScriptRoot 'harness-ownership.ps1')
 . (Join-Path $PSScriptRoot 'harness-safety.ps1')
+. (Join-Path $PSScriptRoot 'harness-models.ps1')
 . (Join-Path $PSScriptRoot 'harness-tests.ps1')
 . (Join-Path $PSScriptRoot 'harness-monitor.ps1')
 
@@ -107,7 +108,6 @@ function Resolve-HarnessRunnerConfig {
     foreach ($limit in @(@('maxMinutes', 'maxProcessMinutes'), @('maxCredits', 'maxAgentCredits'), @('maxTasksPerCycle', 'maxTasksPerCycle'))) {
         $resolved.runner.($limit[0]) = Get-HarnessExecutionLimit $resolved $limit[1] $resolved.runner.($limit[0])
     }
-    if ($null -eq $resolved.runner.secondReviewer) { $resolved.runner.secondReviewer = $true }
     if ($null -eq $resolved.runner.fullPass) { $resolved.runner.fullPass = $false }
     if ($null -eq $resolved.runner.fullPanel) { $resolved.runner.fullPanel = $false }
     $resolved
@@ -726,20 +726,6 @@ function Get-HarnessTestPlanSentence {
     'After you finish, the harness runs ' + ($parts -join '; ') + '.'
 }
 
-# Fixtures set SKILLVAULT_REVIEW_MODELS to a temporary list; installed runtimes read the bundled file.
-function Get-HarnessReviewModelList {
-    $path = if ($env:SKILLVAULT_REVIEW_MODELS) { $env:SKILLVAULT_REVIEW_MODELS } else { Join-Path $PSScriptRoot 'review-models.json' }
-    $list = [System.IO.File]::ReadAllText($path) | ConvertFrom-Json -NoEnumerate
-    if ($list -isnot [pscustomobject] -or $list.families -isnot [array]) { throw "The review model list needs a families array: $path" }
-    foreach ($family in $list.families) {
-        if ($family.id -isnot [string] -or $family.label -isnot [string] -or $family.pattern -isnot [string] -or $family.models -isnot [array]) { throw "Each review model family needs id, label, pattern, and models: $path" }
-        foreach ($model in $family.models) {
-            if ($model -isnot [string] -or $model -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._:-]*$' -or $model -notlike $family.pattern) { throw "Review model '$model' does not belong to the $($family.label) family: $path" }
-        }
-    }
-    $list
-}
-
 function Get-HarnessReviewFamilies {
     @((Get-HarnessReviewModelList).families)
 }
@@ -759,6 +745,13 @@ function Test-HarnessModelAllowed {
     $true
 }
 
+# Models that a user names in allowedModels are a fixed list, so they count even when the default list does not have them.
+function Get-HarnessFamilyModels {
+    param($Config, $Family)
+    $named = foreach ($source in @($Config.restrictions) + @($Config.inheritedRestrictions.policy)) { (ConvertTo-HarnessRestrictions $source).allowedModels }
+    @(@($Family.models) + @($named | Where-Object { $_ -is [string] -and $_ -like $Family.pattern }) | Select-Object -Unique)
+}
+
 function New-HarnessReviewer {
     param([string]$Family, [string]$Label, [string]$Source, [object[]]$Options, [bool]$Fallback)
     $first = $Options[0]
@@ -769,23 +762,27 @@ function New-HarnessReviewer {
     }
 }
 
+# One reviewer runs, in /harness-review and in development, unless both are asked for: by the request, by the
+# request saved on the task, or by a runner setting (owner decision, 2026-12-27).
 function Get-HarnessReviewPanel {
-    param($Config, $RunnerProfile)
+    param($Config, $RunnerProfile, $Task, [switch]$Both)
     $order = @('max', 'xhigh', 'high', 'medium', 'low', 'minimal', 'none')
-    $families = Get-HarnessReviewFamilies
+    $modelList = Get-HarnessReviewModelList
+    $families = @($modelList.families)
     $primaryModel = [string]$Config.runner.model
     $primaryFamily = @($families | Where-Object { $primaryModel -like $_.pattern }) | Select-Object -First 1
     $primaryEffort = [string]$Config.runner.reasoningEffort
     $primaryOption = [pscustomobject]@{ model = $primaryModel; efforts = @($primaryEffort | Where-Object { $_ -and $_ -ne 'auto' }); context = $Config.runner.contextTier }
     $primary = New-HarnessReviewer -Family ([string]$primaryFamily.id) -Label $(if ($primaryFamily) { $primaryFamily.label } else { 'Runner' }) -Source 'runner' -Options @($primaryOption) -Fallback $false
     $reviewers = @()
+    $standby = @()
     $note = ''
     $listing = @()
     foreach ($family in $families) {
         $profileModels = @($Config.runnerProfiles | Where-Object { $_.model -is [string] -and $_.model -like $family.pattern })
         $listing += [pscustomobject]@{
             family = $family.id; label = $family.label
-            models = @(foreach ($model in @(@($profileModels.model) + @($family.models) | Select-Object -Unique)) {
+            models = @(foreach ($model in @(@($profileModels.model) + @(Get-HarnessFamilyModels $Config $family) | Select-Object -Unique)) {
                 [pscustomobject]@{ model = $model; source = $(if ($model -cin @($profileModels.model)) { 'profile' } else { 'default' }); allowed = (Test-HarnessModelAllowed $Config $model) }
             })
         }
@@ -807,7 +804,7 @@ function Get-HarnessReviewPanel {
                     [pscustomobject]@{ model = [string]$profile.model; efforts = @($order | Where-Object { $_ -cin @($profile.efforts) }); context = @('long_context', 'default' | Where-Object { $_ -cin @($profile.contexts) }) | Select-Object -First 1 }
                 }
             })
-            $defaultOptions = @(foreach ($model in @($family.models)) {
+            $defaultOptions = @(foreach ($model in @(Get-HarnessFamilyModels $Config $family)) {
                 if (Test-HarnessModelAllowed $Config $model) { [pscustomobject]@{ model = $model; efforts = @($order); context = 'long_context' } }
             })
             # The strongest listed model reviews at max effort. The runner's own model, often the session's,
@@ -819,16 +816,20 @@ function Get-HarnessReviewPanel {
             else { $missing += "no $($family.label) model in the review list" }
         }
         if ($reviewers.Count -eq 0) { $reviewers = @($primary) }
+        if ($missing.Count) { $note = "Only one reviewer ran ($($reviewers[0].model)): $($missing -join '; ')." }
         $secondReviewer = if ($null -ne $Config.runner.secondReviewer) { $Config.runner.secondReviewer } else { $Config.runner.criticalReview }
-        if ($secondReviewer -eq $false) {
+        $bothAsked = $Both -or $Task.secondReviewer -eq $true -or $Task.fullPanel -eq $true -or $secondReviewer -eq $true -or $Config.runner.fullPanel -eq $true
+        if ($secondReviewer -eq $false -or -not $bothAsked) {
+            # The other family stands by in case the CLI accepts no model of the first one.
+            $standby = @($reviewers | Select-Object -Skip 1)
             $reviewers = @($reviewers | Select-Object -First 1)
-            $note = 'Only one reviewer ran: runner.secondReviewer is false.'
+            if ($secondReviewer -eq $false) { $note = 'Only one reviewer ran: runner.secondReviewer is false.' }
+            elseif ($standby.Count) { $note = 'One reviewer ran, the default; both run when asked or when runner.secondReviewer is true.' }
         }
-        elseif ($missing.Count) { $note = "Only one reviewer ran ($($reviewers[0].model)): $($missing -join '; ')." }
     }
     $limit = Get-HarnessExecutionLimit $Config maxParallelReviewers $null
-    $panel = [pscustomobject]@{ reviewers = @($reviewers); parallel = ($reviewers.Count -gt 1 -and ($null -eq $limit -or $limit -ge $reviewers.Count)); note = $note; maxParallel = $limit; primary = $primary; families = @($listing) }
-    $panel | Add-Member -NotePropertyName fullPass -NotePropertyValue @((Get-HarnessFullPassPanel $panel ($Config.runner.fullPanel -eq $true)).reviewers | ForEach-Object { $_.model })
+    $panel = [pscustomobject]@{ reviewers = @($reviewers); parallel = ($reviewers.Count -gt 1 -and ($null -eq $limit -or $limit -ge $reviewers.Count)); note = $note; maxParallel = $limit; primary = $primary; standby = @($standby); families = @($listing); listUpdated = $modelList.updated }
+    $panel | Add-Member -NotePropertyName fullPass -NotePropertyValue @((Get-HarnessFullPassPanel $panel ($Config.runner.fullPanel -eq $true -or $Task.fullPanel -eq $true)).reviewers | ForEach-Object { $_.model })
     $panel
 }
 
@@ -930,7 +931,7 @@ function Invoke-HarnessReviewPass {
         if (@($outcomes | Where-Object { $null -ne $_.failure }).Count) { break }
         $standby = @($Panel.standby | Where-Object { $null -ne $_ -and -not $_.dropped })
         if (-not $pending.Count -and -not $outcomes.Count -and $standby.Count) {
-            # The Full pass's one reviewer could not start, so the next panel reviewer takes its place.
+            # The pass's one reviewer could not start, so the next panel reviewer takes its place.
             $Panel.standby = @($standby | Select-Object -Skip 1)
             $standby[0].skipped = @()
             $Panel.reviewers = @($Panel.reviewers) + @($standby[0])
@@ -1020,10 +1021,11 @@ function Get-HarnessReviewSecurityContext {
 }
 
 function Queue-HarnessTask {
-    param($Paths, [string]$Id, [ValidateSet('now', 'next')][string]$Mode = 'next', [switch]$UseWorkingChanges, [string]$RepositoryRef, [ValidateSet('blocking', 'broad')][string]$ReviewLevel, [switch]$FullPass, [switch]$FullPanel, [switch]$ReviewAnyway)
+    param($Paths, [string]$Id, [ValidateSet('now', 'next')][string]$Mode = 'next', [switch]$UseWorkingChanges, [string]$RepositoryRef, [ValidateSet('blocking', 'broad')][string]$ReviewLevel, [switch]$FullPass, [switch]$FullPanel, [switch]$SecondReviewer, [switch]$ReviewAnyway)
     $setRepository = $PSBoundParameters.ContainsKey('RepositoryRef')
     $setFullPass = $PSBoundParameters.ContainsKey('FullPass')
     $setFullPanel = $PSBoundParameters.ContainsKey('FullPanel')
+    $setSecondReviewer = $PSBoundParameters.ContainsKey('SecondReviewer')
     $setReviewAnyway = $PSBoundParameters.ContainsKey('ReviewAnyway')
     $monitors = @((Get-HarnessMonitorSettings (Read-HarnessConfig $Paths)).monitors)
     Update-HarnessState $Paths {
@@ -1050,11 +1052,22 @@ function Queue-HarnessTask {
         # The running task keeps its level. Broad is saved on the task so a queued pickup still runs broad; absence means blocking.
         if ($ReviewLevel -ceq 'broad') { $task | Add-Member -NotePropertyName reviewLevel -NotePropertyValue 'broad' -Force }
         elseif ($ReviewLevel -and $task.PSObject.Properties.Match('reviewLevel').Count) { $task.PSObject.Properties.Remove('reviewLevel') }
-        # Likewise a request for the Full pass, or for both reviewers in it, is saved on the task; without one, the default applies.
+        # Likewise a request for the Full pass, or for both reviewers, is saved on the task; without one, the default applies.
         if ($setFullPass -and $FullPass) { $task | Add-Member -NotePropertyName fullPass -NotePropertyValue $true -Force }
         elseif ($setFullPass -and $task.PSObject.Properties.Match('fullPass').Count) { $task.PSObject.Properties.Remove('fullPass') }
         if ($setFullPanel -and $FullPanel) { $task | Add-Member -NotePropertyName fullPanel -NotePropertyValue $true -Force }
         elseif ($setFullPanel -and $task.PSObject.Properties.Match('fullPanel').Count) { $task.PSObject.Properties.Remove('fullPanel') }
+        if ($setSecondReviewer -and $SecondReviewer) {
+            $task | Add-Member -NotePropertyName secondReviewer -NotePropertyValue $true -Force
+            # The second reviewer has not read what one reviewer already reviewed, so the task goes back to its Changes
+            # review, and that round is not skipped.
+            $lastReview = @($state.runs | Where-Object { $_.taskId -ceq $Id -and $_.phase -in @('Validate', 'Review') -and $_.model })[-1]
+            if ($lastReview -and -not ([string]$lastReview.model).Contains(' + ')) {
+                $task | Add-Member -NotePropertyName reviewPending -NotePropertyValue $true -Force
+                if ($task.phase -in @('Fresh', 'AfterReview')) { $task.phase = 'Validate' }
+            }
+        }
+        elseif ($setSecondReviewer -and $task.PSObject.Properties.Match('secondReviewer').Count) { $task.PSObject.Properties.Remove('secondReviewer') }
         # "review anyway" keeps the Changes review in rounds that change only documentation or configuration.
         if ($setReviewAnyway -and $ReviewAnyway) { $task | Add-Member -NotePropertyName reviewAnyway -NotePropertyValue $true -Force }
         elseif ($setReviewAnyway -and $task.PSObject.Properties.Match('reviewAnyway').Count) { $task.PSObject.Properties.Remove('reviewAnyway') }
@@ -1314,7 +1327,7 @@ function Invoke-HarnessCycle {
             if (-not $selected.baseCommit) { $selected.baseCommit = ($initialSnapshot | ConvertFrom-Json).head }
             foreach ($queueName in @('nowQueue', 'resumeQueue', 'nextQueue')) { $saved.$queueName = @($saved.$queueName | Where-Object { $_ -cne $taskId }) }
         }
-        $panel = Get-HarnessReviewPanel $config
+        $panel = Get-HarnessReviewPanel $config -Task $task
         while ($true) {
             $task = Get-HarnessTask (Read-HarnessState $Paths) $taskId
             $pause = Get-HarnessPause $Paths development
@@ -1684,7 +1697,7 @@ function Get-HarnessReviewPhases {
 function Invoke-HarnessReview {
     param($Paths, [string]$Scope = 'Current changes', [string]$BaseRef, [switch]$SecurityReview,
         [string]$Workspace, [string]$ExpectedHead, [string]$ReviewGuidance, [switch]$UntrustedInput, $RunnerProfile, [hashtable]$GitEnvironment,
-        [Alias('RepoRef')][string]$RepositoryRef, $RunnerContext, [ValidateSet('blocking', 'broad')][string]$ReviewLevel = 'blocking', [switch]$ChangesOnly, [switch]$FullPass, [switch]$FullPanel, [switch]$ReviewAnyway)
+        [Alias('RepoRef')][string]$RepositoryRef, $RunnerContext, [ValidateSet('blocking', 'broad')][string]$ReviewLevel = 'blocking', [switch]$ChangesOnly, [switch]$FullPass, [switch]$FullPanel, [switch]$SecondReviewer, [switch]$ReviewAnyway)
     if ($RepositoryRef -and $Workspace) { throw 'Select either a repository reference or a separately verified review workspace, not both.' }
     $config = Read-HarnessConfig $Paths
     $executionRoot = Get-HarnessExecutionRoot $config
@@ -1719,7 +1732,9 @@ function Invoke-HarnessReview {
             $Workspace = $repositoryRoot
         }
         Assert-HarnessRunnerConfig $config -ReviewOnly
-        $panel = Get-HarnessReviewPanel $config -RunnerProfile $RunnerProfile
+        # "Both on full" asks for both reviewers, so it also brings the second one into the Changes pass.
+        $bothAsked = [bool]$SecondReviewer -or [bool]$FullPanel
+        $panel = Get-HarnessReviewPanel $config -RunnerProfile $RunnerProfile -Both:$bothAsked
         foreach ($reviewer in $panel.reviewers) { Assert-HarnessRestrictions -Config $config -ProjectRoot $Paths.Project -Workspace $Workspace -Model $reviewer.model -Tools @('view', 'glob', 'grep') -Executable $config.runner.command }
         $panelModel = @($panel.reviewers | ForEach-Object { $_.model }) -join ' + '
         $panelEffort = @($panel.reviewers | ForEach-Object { $_.effort }) -join ' + '
@@ -1746,8 +1761,10 @@ function Invoke-HarnessReview {
         if (-not $runFullPass -and (Test-HarnessSnapshotEmpty $snapshot)) { return [pscustomobject]@{ status = 'NoChanges'; message = 'There are no changes to review. Ask for the Full pass ("full pass") to review the whole repository.' } }
         # A local round that changed only documentation or configuration since the last review starts no Changes reviewer.
         $skip = $null
+        # A second reviewer that this request adds has not read the code when only one reviewer ran last time.
+        $addsReviewer = $bothAsked -and $previousReview -and @($panel.reviewers).Count -gt @($previousReview.review.reviewers | Where-Object { $null -ne $_ }).Count
         # A later comparable review that ended blocked or unfinished may hold findings the last completed one lacks.
-        if (-not $UntrustedInput -and -not $ReviewAnyway -and [string]$lastAttempt.id -ceq [string]$previousReview.id) {
+        if (-not $UntrustedInput -and -not $ReviewAnyway -and -not $addsReviewer -and [string]$lastAttempt.id -ceq [string]$previousReview.id) {
             # Without the snapshot in the last review's report, the round can't be measured, so it is reviewed.
             $previousSnapshot = if ($previousReview) { Read-HarnessReportSnapshot $previousReview.report } else { '' }
             if (-not $previousReview -or $previousSnapshot) { $skip = Get-HarnessReviewSkip -Current $snapshot -Previous $previousSnapshot -Findings @($previousReview.review.findings) }
