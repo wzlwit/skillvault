@@ -23,7 +23,7 @@
     "repo": "https://github.com/wshobson/agents",
     "path": "plugins/business-analytics/skills/kpi-dashboard-design",
     "version": "latest",
-    "commit": "156b7a5e7a8b93642628a339ee4039c925b34c7f",
+    "commit": "6bd882757248cbe78282d8625b61fec169bf3045",
     "license": "MIT"
   },
   "install": {

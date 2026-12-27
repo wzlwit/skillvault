@@ -139,7 +139,7 @@ replaces an unavailable explicit target, or overrides a stricter source-specific
 ## Original
 
 <!-- upstream:begin -->
-<!-- Original: https://github.com/wshobson/agents plugins/business-analytics/skills/kpi-dashboard-design at 156b7a5e7a8b93642628a339ee4039c925b34c7f. Refresh replaces this section; put SkillVault changes outside it. -->
+<!-- Original: https://github.com/wshobson/agents plugins/business-analytics/skills/kpi-dashboard-design at 6bd882757248cbe78282d8625b61fec169bf3045. Refresh replaces this section; put SkillVault changes outside it. -->
 
 # KPI Dashboard Design
 
@@ -221,7 +221,8 @@ The most common cause is inconsistent treatment of annual plans. Finance may pro
 
 ```sql
 -- Explicit formula shown in tooltip / data dictionary
--- Annual plans: divide total contract value by 12
+-- amount = recurring charge per billing interval, not total contract value
+-- Annual plans: divide by 12 (a $24,000 two-year contract is $12,000 a year, $1,000 MRR)
 -- Quarterly plans: divide by 3
 -- Monthly plans: use as-is
 CASE subscription_interval
@@ -243,7 +244,9 @@ The dashboard likely tracks system uptime (a lagging indicator) but not user-fac
 
 ### Retention cohort looks flat — no variation between cohorts
 
-Check whether the cohort query is partitioning by signup month correctly. A common bug is using `created_at::date` instead of `DATE_TRUNC('month', created_at)`, which groups by day and produces cohorts too small to show trends:
+If every cell reads 100%, check the denominator first. A cohort size counted after grouping by activity month only includes active users, so the rate is always 100%. Count each cohort once, before joining activity (see the cohort query in `references/details.md`).
+
+If the numbers vary but are noisy, check whether the cohort query is partitioning by signup month correctly. A common bug is using `created_at::date` instead of `DATE_TRUNC('month', created_at)`, which groups by day and produces cohorts too small to show trends:
 
 ```sql
 -- Wrong: too granular, cohorts are too small
